@@ -1,9 +1,9 @@
-import { collectedBookingFee, hasCollectedBookingPayment } from "@/lib/adminBookingMetrics";
+import { summarizeAdminBookingRevenue } from "@/lib/adminBookingMetrics";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
+  SectionList,
   Modal,
   Platform,
   RefreshControl,
@@ -188,31 +188,7 @@ export default function AdminBookings() {
     [bookings]
   );
 
-  const financials = useMemo(() => {
-    let totalGross = 0;
-    let totalFeesCollected = 0;
-    let totalReferral = 0;
-    let totalRoyallagn = 0;
-
-    for (const b of bookings) {
-      if (!isCancelled(b)) {
-        totalGross += Number(b.total_amount || 0);
-        if (!hasCollectedBookingPayment(b)) continue;
-        const fee = collectedBookingFee(b);
-        totalFeesCollected += fee;
-
-        if (b.referral_commission_amount != null) {
-          totalReferral += Number(b.referral_commission_amount);
-        }
-        if (b.royallagn_commission_amount != null) {
-          totalRoyallagn += Number(b.royallagn_commission_amount);
-        } else {
-          totalRoyallagn += fee - (Number(b.referral_commission_amount || 0));
-        }
-      }
-    }
-    return { totalGross, totalFeesCollected, totalReferral, totalRoyallagn };
-  }, [bookings]);
+  const financials = useMemo(() => summarizeAdminBookingRevenue(bookings), [bookings]);
 
   const filteredBookings = useMemo(() => {
     return bookings.filter((item) => {
@@ -307,7 +283,8 @@ export default function AdminBookings() {
     const confirmed = isConfirmed(item);
     const cancelled = isCancelled(item);
 
-    const statusBadgeText = adminPending
+    const paymentPending=item.booking_status==="pending_payment" || (item.source==="online"&&["pending","failed"].includes(item.payment_status));
+    const statusBadgeText = paymentPending ? "Payment Pending · Fees Not Collected" : adminPending
       ? "Admin Verification Pending"
       : vendorPending
       ? item.booking_status === "pending_payment"
@@ -541,7 +518,7 @@ export default function AdminBookings() {
                 </View>
                 <View style={styles.referralMetricDivider} />
                 <View style={styles.referralMetric}>
-                  <Text style={styles.referralMetricLabel}>RoyalLagn Cut Before Gateway Fees</Text>
+                  <Text style={styles.referralMetricLabel}>{paymentPending?"Quoted Platform Share":"Platform Share Before Gateway Fees"}</Text>
                   <Text style={[styles.referralMetricValue, { color: "#B45309" }]}>
                     {money(royalCut)}
                   </Text>
@@ -630,7 +607,7 @@ export default function AdminBookings() {
           </Pressable>
 
           {/* ADMIN_PENDING Actions */}
-          {adminPending && (
+          {adminPending && !paymentPending && (
             <>
               <Pressable
                 accessibilityRole="button"
@@ -725,7 +702,11 @@ export default function AdminBookings() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
-      <ResponsiveContainer style={styles.container}>
+      <SectionList<{kind:"search";id:string}|{kind:"booking";id:string;booking:VendorBooking}>
+        testID="admin-bookings-scroll" style={{flex:1}} stickySectionHeadersEnabled
+        sections={[{key:activeTab,data:[{kind:"search" as const,id:"booking-search"},...((loading&&!refreshing)||loadError?[]:filteredBookings).map(booking=>({kind:"booking" as const,id:booking.id,booking}))]}]}
+        keyExtractor={item=>item.id}
+        ListHeaderComponent={<ResponsiveContainer style={{maxWidth:1600,alignSelf:"center"}}>
         <AdminPageHeader
           title="Bookings"
           subtitle="Real-time monitoring of customer-to-vendor booking connection requests, admin verification, and platform commissions"
@@ -752,8 +733,8 @@ export default function AdminBookings() {
               <Ticket size={18} color={royalAdmin.blue} />
             </View>
             <View>
-              <Text style={styles.kpiLabel}>Gross Booking Volume</Text>
-              <Text style={styles.kpiValue}>{loadError || loading ? "—" : money(financials.totalGross)}</Text>
+              <Text style={styles.kpiLabel}>Platform Booking Fees (Quoted)</Text>
+              <Text style={styles.kpiValue}>{loadError || loading ? "—" : money(financials.quoted)}</Text>
             </View>
           </View>
 
@@ -762,8 +743,8 @@ export default function AdminBookings() {
               <Wallet size={18} color={royalAdmin.amber} />
             </View>
             <View>
-              <Text style={styles.kpiLabel}>Fees on Active Paid Bookings</Text>
-              <Text style={styles.kpiValue}>{loadError || loading ? "—" : money(financials.totalFeesCollected)}</Text>
+              <Text style={styles.kpiLabel}>Collected Platform Revenue</Text>
+              <Text style={styles.kpiValue}>{loadError || loading ? "—" : money(financials.collected)}</Text>
             </View>
           </View>
 
@@ -773,7 +754,7 @@ export default function AdminBookings() {
             </View>
             <View>
               <Text style={styles.kpiLabel}>Referral Rewards</Text>
-              <Text style={styles.kpiValue}>{loadError || loading ? "—" : money(financials.totalReferral)}</Text>
+              <Text style={styles.kpiValue}>{loadError || loading ? "—" : money(financials.referrals)}</Text>
             </View>
           </View>
 
@@ -782,13 +763,15 @@ export default function AdminBookings() {
               <IndianRupee size={18} color="#BE185D" />
             </View>
             <View>
-              <Text style={styles.kpiLabel}>RoyalLagn Cut Before Gateway Fees</Text>
-              <Text style={[styles.kpiValue, { color: "#BE185D" }]}>{loadError || loading ? "—" : money(financials.totalRoyallagn)}</Text>
+              <Text style={styles.kpiLabel}>Platform Share Before Gateway Fees</Text>
+              <Text style={[styles.kpiValue, { color: "#BE185D" }]}>{loadError || loading ? "—" : money(financials.platformShare)}</Text>
             </View>
           </View>
         </View>
 
-        {/* 5 PRIMARY WORKFLOW TABS */}
+        <Text style={{color:royalAdmin.navyMuted,paddingVertical:12}}>Vendor service value is not platform revenue. Quoted fees include unpaid requests; collections require a verified payment reference. Completed refunds: {money(financials.refunds)}. Platform share is before gateway costs and operating expenses.</Text>
+        </ResponsiveContainer>}
+        renderSectionHeader={()=><ResponsiveContainer style={{backgroundColor:"#F5F8FC",maxWidth:1600,alignSelf:"center",paddingBottom:8}}>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -884,8 +867,8 @@ export default function AdminBookings() {
               </Text>
             </View>
           </Pressable>
-        </ScrollView>
-
+        </ScrollView>        </ResponsiveContainer>}
+        renderItem={({item})=><ResponsiveContainer style={{maxWidth:1600,alignSelf:"center"}}>{item.kind==="search"?<>
         {/* SEARCH BAR */}
         <View style={styles.searchBar}>
           <Search size={18} color={royalAdmin.navyMuted} />
@@ -903,43 +886,11 @@ export default function AdminBookings() {
           ) : null}
         </View>
 
-        {/* LIST OF BOOKINGS */}
-        {loading && !refreshing ? (
-          <View style={styles.centered}>
-            <ActivityIndicator size="large" color={royalAdmin.navy} />
-            <Text style={styles.loadingText}>Loading bookings...</Text>
-          </View>
-        ) : loadError ? (<View style={styles.centered}><Text style={styles.emptySubtitle}>{loadError}</Text><Pressable accessibilityRole="button" onPress={() => void loadData()}><Text style={styles.emptyTitle}>Retry</Text></Pressable></View>) : (
-          <FlatList
-            data={filteredBookings}
-            keyExtractor={(item) => item.id}
-            renderItem={renderBookingCard}
-            showsVerticalScrollIndicator={false}
-            style={styles.list}
-            contentContainerStyle={[styles.listContent, { paddingBottom: width >= 768 ? 28 : 100 }]}
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={() => void loadData(true)}
-                tintColor={royalAdmin.navy}
-              />
-            }
-            ListEmptyComponent={
-              <View style={styles.emptyContainer}>
-                <Ticket size={42} color={royalAdmin.navyMuted} />
-                <Text style={styles.emptyTitle}>
-                  No {activeTab} bookings found
-                </Text>
-                <Text style={styles.emptySubtitle}>
-                  {searchQuery
-                    ? "Try adjusting your search terms"
-                    : `There are currently no bookings in the ${activeTab} stage.`}
-                </Text>
-              </View>
-            }
-          />
-        )}
-      </ResponsiveContainer>
+        </>:renderBookingCard({item:item.booking})}</ResponsiveContainer>}
+        renderSectionFooter={()=>loading&&!refreshing?<View style={styles.centered}><ActivityIndicator color={royalAdmin.navy}/><Text style={styles.loadingText}>Loading bookings...</Text></View>:loadError?<View style={styles.centered}><Text style={styles.emptySubtitle}>{loadError}</Text><Pressable accessibilityRole="button" onPress={()=>void loadData()}><Text style={styles.emptyTitle}>Retry</Text></Pressable></View>:filteredBookings.length===0?<View style={styles.emptyContainer}><Text style={styles.emptyTitle}>No {activeTab} bookings found</Text><Text style={styles.emptySubtitle}>{searchQuery?"Try adjusting your search terms":"There are no bookings in this stage."}</Text></View>:null}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={()=>void loadData(true)} tintColor={royalAdmin.navy}/>}
+        contentContainerStyle={{paddingBottom:width>=768?28:100}}
+      />
 
       {/* PROCESS REFUND MODAL */}
       <Modal

@@ -8,3 +8,17 @@ export const hasCollectedBookingPayment = (b: Booking) => b.source === "online" 
 export const collectedBookingFee = (b: Booking) => hasCollectedBookingPayment(b) ? Number(b.booking_fee_amount ?? b.advance_amount ?? 0) : 0;
 export const isRefundedBooking = (b: Booking) => ["refunded", "refund_successful"].includes((b.refund_status || "").toLowerCase());
 export const isPendingBookingRefund = (b: Booking) => hasCollectedBookingPayment(b) && Number(b.refund_amount || 0) > 0 && ["pending", "processing", "failed", "refund_pending", "refund_processing", "refund_failed"].includes((b.refund_status || "").toLowerCase());
+
+export function summarizeAdminBookingRevenue(bookings:(Booking & {referral_commission_amount?:number;royallagn_commission_amount?:number})[]){
+ const minor=(value:number)=>Math.round(Number(value||0)*100);
+ let quoted=0,collected=0,refunds=0,referrals=0;
+ for(const row of bookings){
+  if(row.source!=='online')continue;
+  if(!isCancelledBooking(row))quoted+=minor(row.booking_fee_amount??row.advance_amount??0);
+  if(!hasCollectedBookingPayment(row))continue;
+  const fee=minor(collectedBookingFee(row));collected+=fee;
+  const refund=isRefundedBooking(row)||row.payment_status==='refunded'?Math.min(fee,minor(row.refund_amount??fee/100)):0;refunds+=refund;
+  if(!isCancelledBooking(row)&&!refund)referrals+=minor(row.referral_commission_amount??0);
+ }
+ return {quoted:quoted/100,collected:collected/100,refunds:refunds/100,referrals:referrals/100,platformShare:(collected-refunds-referrals)/100};
+}
