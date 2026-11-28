@@ -188,22 +188,22 @@ export const VendorTransactionsService = {
 
       for (const b of allBookings) {
         const total = Number(b.total_amount || 0);
-        const advance = typeof b.advance_amount === "number" && b.advance_amount > 0
+        const advance = typeof b.advance_amount === "number"
           ? Number(b.advance_amount)
-          : Math.round(total * 0.3);
+          : 0;
         const due = typeof b.due_amount === "number" ? Number(b.due_amount) : Math.max(0, total - advance);
 
         if (b.source === "offline") {
           // 4. Offline Booking Transaction (CRM)
-          const receivedAmount = b.advance_amount > 0 ? b.advance_amount : total;
-          const isConfirmed = b.booking_status === "confirmed" || b.booking_status === "completed";
-          const isCancelled = b.booking_status?.startsWith("cancel");
-          const status: TransactionStatus = isCancelled ? "refunded" : isConfirmed ? "completed" : "pending";
+          const receivedAmount = Number(b.advance_amount || 0);
+          const isConfirmed = ["ACCEPTED", "accepted", "confirmed", "completed"].includes(b.booking_status);
+          const isCancelled = /cancel|reject/i.test(b.booking_status);
+          const status: TransactionStatus = b.payment_status === "refunded" ? "refunded" : isCancelled ? "pending" : isConfirmed ? "completed" : "pending";
           const statusLabel = isCancelled
             ? "Cancelled"
             : b.due_amount === 0
             ? "Full Payment Received"
-            : "Advance Received";
+            : receivedAmount > 0 ? "Advance Received" : "Payment Pending";
 
           // Extract payment method from special_notes if stored
           let method = "Direct Payment";
@@ -237,14 +237,14 @@ export const VendorTransactionsService = {
           });
         } else if (b.advance_amount > 0 || total > 0) {
           // 3. Online Booking Advance (RoyalLagn Escrow / Disbursed)
-          const isConfirmed = b.booking_status === "confirmed" || b.booking_status === "completed";
-          const isCancelled = b.booking_status?.startsWith("cancel");
-          const status: TransactionStatus = isCancelled ? "refunded" : isConfirmed ? "completed" : "pending";
+          const isConfirmed = ["ACCEPTED", "accepted", "confirmed", "completed"].includes(b.booking_status);
+          const isCancelled = /cancel|reject/i.test(b.booking_status);
+          const status: TransactionStatus = b.payment_status === "refunded" ? "refunded" : isCancelled ? "pending" : isConfirmed ? "completed" : "pending";
           const statusLabel = isCancelled
-            ? "Refunded to Customer"
+            ? (b.payment_status === "refunded" ? "Refunded to Customer" : "Cancelled · Check Refund Status")
             : isConfirmed
-            ? "Disbursed by RoyalLagn"
-            : "In RoyalLagn Escrow (Awaiting Confirmation)";
+            ? "Booking Fee Received by RoyalLagn"
+            : "Booking Fee Received · Awaiting Confirmation";
 
           transactions.push({
             id: `bkg_on_${b.id}`,
@@ -298,7 +298,7 @@ export const VendorTransactionsService = {
     for (const txn of transactions) {
       const isOnlineBkg = txn.type === "royallagn_advance" || txn.type === "admin_advance";
       const isOfflineBkg = txn.type === "offline_booking";
-      const isCancelled = txn.status === "refunded" || txn.status === "failed";
+      const isCancelled = txn.status === "refunded" || txn.status === "failed" || /cancel|reject/i.test(txn.rawItem?.booking_status || "");
 
       if (isOnlineBkg) {
         if (txn.status === "completed") {
@@ -329,7 +329,7 @@ export const VendorTransactionsService = {
         if (txn.status === "completed") {
           totalInflow += txn.amount;
         }
-        if (txn.dueAmount && txn.status !== "refunded") {
+        if (txn.dueAmount && !isCancelled) {
           pendingReceivables += txn.dueAmount;
         }
       } else if (txn.direction === "outflow") {
@@ -367,13 +367,13 @@ export const VendorTransactionsService = {
    */
   async createOfflineTransaction(input: CreateOfflineBookingInput): Promise<VendorBooking> {
     const total = input.totalAmount;
-    const advance = Math.min(input.advanceAmount, total);
+    const advance = input.advanceAmount;
     const due = Math.max(0, total - advance);
 
     const structuredNote = [
       `[Offline CRM Booking]`,
       `Method: ${input.paymentMethod}`,
-      `Status: ${input.paymentStatus === "paid_full" ? "Fully Paid" : input.paymentStatus === "paid_advance" ? "Advance Received" : "Pending"}`,
+      `Status: ${advance === total ? "Fully Paid" : advance > 0 ? "Advance Received" : "Pending"}`,
       input.notes ? `Notes: ${input.notes}` : null,
     ].filter(Boolean).join(" | ");
 

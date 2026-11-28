@@ -189,6 +189,27 @@ export default function BookingCheckoutModal({
   const [isVerifyingPayment, setIsVerifyingPayment] = useState(false);
   const [verificationError, setVerificationError] = useState<string | null>(null);
 
+  const recoveryStorageKey = user?.id ? `royallagn.booking-verification.${user.id}.${vendorId}` : null;
+  const verificationLockRef = useRef(false);
+  const [recoveryLoaded,setRecoveryLoaded] = useState(false);
+  useEffect(() => {
+    let active=true;
+    setRecoveryLoaded(false);
+    pendingVerificationRef.current=null;
+    setPendingVerification(null);
+    if (!recoveryStorageKey) { setRecoveryLoaded(true); return; }
+    AsyncStorage.getItem(recoveryStorageKey).then(raw=>{
+      if (!active || !raw) return;
+      const txn=JSON.parse(raw);
+      if (typeof txn.bookingRecordId === "string" && typeof txn.razorpayOrderId === "string") {
+        pendingVerificationRef.current=txn;
+        setPendingVerification(txn);
+      }
+    }).catch(()=>setErrorMessage("Payment recovery storage could not be read. Check My Bookings before paying again."))
+      .finally(()=>{if(active)setRecoveryLoaded(true);});
+    return ()=>{active=false;};
+  },[recoveryStorageKey]);
+
   // ScrollView & field focus refs
   const scrollViewRef = useRef<ScrollView>(null);
   const nameInputRef = useRef<TextInput>(null);
@@ -491,6 +512,8 @@ export default function BookingCheckoutModal({
     razorpayPaymentId: string;
     razorpaySignature: string;
   }) => {
+    if (verificationLockRef.current) return;
+    verificationLockRef.current=true;
     setIsVerifyingPayment(true);
     setVerificationError(null);
     setErrorMessage("");
@@ -502,8 +525,10 @@ export default function BookingCheckoutModal({
         razorpayOrderId: txn.razorpayOrderId,
         razorpayPaymentId: txn.razorpayPaymentId,
         razorpaySignature: txn.razorpaySignature,
+        recover: !txn.razorpaySignature,
       });
 
+      if (recoveryStorageKey) await AsyncStorage.removeItem(recoveryStorageKey).catch(() => undefined);
       // Clear in-flight verification state on success
       pendingVerificationRef.current = null;
       setPendingVerification(null);
@@ -524,20 +549,37 @@ export default function BookingCheckoutModal({
           bookingRecordId: canonicalRecordId,
           bookingId: canonicalBookingId,
           ticketId: finalTicket,
-          tab: "pending",
+          tab: verifyRes.refundPending || /cancel|reject/i.test(verifyRes.bookingStatus || "") ? "cancelled" : "pending",
         },
       });
     } catch (err: any) {
       console.error("Payment verification delay or error:", err);
       setIsVerifyingPayment(false);
+      if (err?.code === "BOOKING_NOT_FOUND") {
+        pendingVerificationRef.current = null;
+        setPendingVerification(null);
+        if (recoveryStorageKey) await AsyncStorage.removeItem(recoveryStorageKey).catch(() => undefined);
+        setErrorMessage("The previous booking reservation no longer exists. You can start a new booking.");
+        return;
+      }
+      if (err?.gatewayStatus === "pending" && !txn.razorpaySignature) {
+        pendingVerificationRef.current=null;
+        setPendingVerification(null);
+        if(recoveryStorageKey) await AsyncStorage.removeItem(recoveryStorageKey).catch(()=>undefined);
+        setErrorMessage("No captured payment found yet. You can resume payment using the same booking order. If debited, wait and retry verification from My Bookings.");
+        return;
+      }
       setVerificationError(
         err?.message || "Payment was captured on gateway, but verification response timed out. Tap 'Retry Verification' to finalize your booking."
       );
+    } finally {
+      verificationLockRef.current=false;
     }
   };
 
   const handlePayAdvance = async () => {
-    if (isSubmittingRef.current || submitting || isVerifyingPayment) return;
+    if (isSubmittingRef.current || submitting || isVerifyingPayment || !recoveryLoaded) return;
+    if (pendingVerificationRef.current) { await executePaymentVerification(pendingVerificationRef.current); return; }
 
     if (!user) {
       Alert.alert(
@@ -593,6 +635,11 @@ export default function BookingCheckoutModal({
         bookingDescription: bookingDescription.trim(),
       });
 
+      if (orderRes.alreadyProcessed) {
+        onClose();
+        router.replace({pathname:"/(tabs)/bookings",params:{bookingRecordId:orderRes.bookingRecordId,bookingId:orderRes.bookingId,ticketId:orderRes.ticketId}});
+        return;
+      }
       // 2. If Zero-Fee (total under 2,999), verify legitimate backend finalization before routing
       if (orderRes.isZeroFee || (orderRes.bookingFeeAmount ?? orderRes.advanceAmount ?? 0) === 0) {
         if (!orderRes.bookingRecordId && !orderRes.bookingId) {
@@ -618,7 +665,11 @@ export default function BookingCheckoutModal({
         return;
       }
 
-      // 3. Open Real Razorpay Test Checkout Gateway for the Booking Fee
+      const recoveryTxn={bookingRecordId:orderRes.bookingRecordId,bookingId:orderRes.bookingId,ticketId:orderRes.ticketId,
+        razorpayOrderId:orderRes.orderId!,razorpayPaymentId:"",razorpaySignature:""};
+      if (!recoveryStorageKey) throw new Error("Sign in before payment.");
+      await AsyncStorage.setItem(recoveryStorageKey,JSON.stringify(recoveryTxn));
+      // 3. Open Razorpay Checkout for the Booking Fee
       const checkoutResult = await openRazorpayCheckout({
         paymentRecordId: orderRes.bookingRecordId,
         orderId: orderRes.orderId!,
@@ -642,6 +693,9 @@ export default function BookingCheckoutModal({
       };
       pendingVerificationRef.current = txn;
       setPendingVerification(txn);
+      // The order reference was saved before Checkout. A local write failure
+      // after payment must never stop authoritative server verification.
+      await AsyncStorage.setItem(recoveryStorageKey,JSON.stringify(txn)).catch(() => undefined);
 
       // 5. Authoritative Server-side Verification
       await executePaymentVerification(txn);
@@ -701,11 +755,11 @@ export default function BookingCheckoutModal({
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 }}>
                 <ActivityIndicator size="small" color="#D97706" />
                 <Text style={[styles.verificationAlertTitle, { color: dark ? "#FDE68A" : "#92400E" }]}>
-                  Payment Captured on Gateway
+                  Payment Verification
                 </Text>
               </View>
               <Text style={[styles.verificationAlertDesc, { color: dark ? "#F3F4F6" : "#78350F" }]}>
-                {verificationError || "Your payment was captured by Razorpay. Finalizing your booking confirmation with server..."}
+                {verificationError || "Checking your payment with Razorpay before confirming the booking. Please do not pay again while verification is pending."}
               </Text>
             </View>
           ) : null}

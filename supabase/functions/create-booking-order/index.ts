@@ -2,7 +2,7 @@ import {
   corsHeaders,
   errorMessage,
   json,
-  requireEnv,
+  hmacHex,
   serviceClient,
   razorpayAuthorization,
   resolveCallerUser,
@@ -49,7 +49,9 @@ Deno.serve(async (request) => {
 
   try {
     const admin = serviceClient();
-    const body = await request.json();
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Invalid JSON body" }, 400); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "JSON object required" }, 400);
 
     const vendorId = String(body.vendorId ?? "").trim();
     const startDate = String(body.startDate ?? "").slice(0, 10);
@@ -87,11 +89,18 @@ Deno.serve(async (request) => {
     const specialNotes = body.specialNotes ? String(body.specialNotes).trim() : null;
     const referralCode = body.referralCode ? String(body.referralCode).trim() : null;
     const selectedPackageIds = Array.isArray(body.selectedPackageIds) ? body.selectedPackageIds : [];
-    const addOns = Array.isArray(body.addOns) ? body.addOns : [];
+    let addOns = Array.isArray(body.addOns) ? body.addOns : [];
 
     // 5-Day Cancellation Lock & Contact Details
     const rawStartAt = body.eventStartAt ? String(body.eventStartAt).trim() : `${startDate}T10:00:00+05:30`;
     const eventStartAt = rawStartAt.includes("T") ? rawStartAt : `${rawStartAt}T10:00:00+05:30`;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)
+      || !Number.isFinite(Date.parse(eventStartAt)) || !Number.isFinite(Date.parse(`${startDate}T00:00:00Z`))
+      || !Number.isFinite(Date.parse(`${endDate}T00:00:00Z`)) || new Date(`${startDate}T00:00:00Z`).toISOString().slice(0,10) !== startDate
+      || new Date(`${endDate}T00:00:00Z`).toISOString().slice(0,10) !== endDate
+      || eventStartAt.slice(0,10) !== startDate || calculateEventDays(startDate,endDate)>730) {
+      return json({ error: "Invalid event dates or start time" },400);
+    }
     const cancellationCutoffAt = new Date(new Date(eventStartAt).getTime() - 120 * 60 * 60 * 1000).toISOString();
     const customerContactNumber = body.customerContactNumber ? String(body.customerContactNumber).trim() : customerPhone;
     const customerWhatsappNumber = body.customerWhatsappNumber ? String(body.customerWhatsappNumber).trim() : customerContactNumber;
@@ -122,73 +131,8 @@ Deno.serve(async (request) => {
     if (vendorErr || !vendor) {
       return json({ error: "Vendor not found" }, 404);
     }
-    if (vendor.management_status && vendor.management_status !== "active") {
+    if (!vendor.is_verified || (vendor.management_status && vendor.management_status !== "active")) {
       return json({ error: "Vendor is not active" }, 400);
-    }
-
-    // 3. Deduplication / Double-click guard:
-    // If THIS exact customer already has an active, unexpired soft lock with a Razorpay order, return it immediately
-    const razorpay = razorpayAuthorization();
-    const nowIso = new Date().toISOString();
-
-    const { data: existingActive } = await admin
-      .from("vendor_bookings")
-      .select("id, booking_id, ticket_id, razorpay_order_id, booking_fee_amount, advance_amount, due_amount, total_amount, total_days, soft_lock_expires_at")
-      .eq("vendor_id", vendorId)
-      .eq("customer_phone", customerPhone)
-      .eq("start_date", startDate)
-      .eq("end_date", endDate)
-      .eq("booking_status", "pending_payment")
-      .gt("soft_lock_expires_at", nowIso)
-      .not("razorpay_order_id", "is", null)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (existingActive && existingActive.razorpay_order_id && !existingActive.razorpay_order_id.startsWith("order_bkg_")) {
-      const activeFee = Number(existingActive.booking_fee_amount ?? existingActive.advance_amount ?? 0);
-      return json({
-        success: true,
-        bookingRecordId: existingActive.id,
-        bookingId: existingActive.booking_id,
-        ticketId: existingActive.ticket_id,
-        orderId: existingActive.razorpay_order_id,
-        keyId: razorpay.keyId,
-        currency: "INR",
-        amountMinor: Math.round(activeFee * 100),
-        bookingFeeAmount: activeFee,
-        advanceAmount: activeFee,
-        dueAmount: Number(existingActive.due_amount),
-        grandTotal: Number(existingActive.total_amount),
-        totalDays: existingActive.total_days,
-        softLockExpiresAt: existingActive.soft_lock_expires_at,
-      });
-    }
-
-    // 4. ATOMIC AVAILABILITY CHECK:
-    // Check if any date in [startDate, endDate] is manually blocked OR has an active booking OR an active soft lock
-    const { data: calCheck, error: calErr } = await admin.rpc("get_vendor_availability_calendar", {
-      target_vendor_id: vendorId,
-      start_date: startDate,
-      end_date: endDate,
-    });
-
-    if (calErr) {
-      throw calErr;
-    }
-
-    // Filter out conflicts
-    const conflictingDays = (calCheck ?? []).filter((day: any) => {
-      if (day.booking_blocked || day.status === "blocked") return true;
-      return false;
-    });
-
-    if (conflictingDays.length > 0) {
-      const datesStr = conflictingDays.map((d: any) => d.date).join(", ");
-      return json({
-        error: `Selected date(s) are already booked or unavailable: ${datesStr}`,
-        conflictingDates: conflictingDays.map((d: any) => d.date),
-      }, 409);
     }
 
     // 4. Fetch authoritative packages from database
@@ -204,6 +148,10 @@ Deno.serve(async (request) => {
       packagesData = pkgs ?? [];
     }
 
+    if (selectedPackageIds.length && (new Set(selectedPackageIds).size !== selectedPackageIds.length
+      || packagesData.length !== selectedPackageIds.length || packagesData.some(p => !p.is_active || p.status !== "active"))) {
+      return json({ error: "Selected packages are unavailable" },400);
+    }
     // Fallback: if no package selected, fetch first active package for vendor or base rate
     if (packagesData.length === 0) {
       const { data: defaultPkgs } = await admin
@@ -219,6 +167,20 @@ Deno.serve(async (request) => {
       }
     }
 
+    if (!packagesData.length) return json({ error: "Select an active package before booking" },400);
+    if (packagesData.some(p => !Number.isFinite(Number(p.discounted_price ?? p.price)) || Number(p.discounted_price ?? p.price)<=0)) {
+      return json({ error: "Package price is invalid" },400);
+    }
+    if (addOns.length) {
+      const ids = addOns.map((a: any) => a.id);
+      const { data: items, error: itemsError } = await admin.from("vendor_service_items")
+        .select("id,service_id,title,price,item_type").in("id",ids).in("service_id",packagesData.map(p=>p.id));
+      if (itemsError) throw itemsError;
+      if (new Set(ids).size !== ids.length || items?.length !== ids.length || items.some(i=>i.item_type!=="add_on" || !Number.isFinite(Number(i.price)) || Number(i.price)<0)) {
+        return json({ error: "Selected add-ons are unavailable" },400);
+      }
+      addOns = items.map(i=>({id:i.id,title:i.title,price:Number(i.price)}));
+    }
     // 5. Server-side price calculation
     const totalDays = calculateEventDays(startDate, endDate);
 
@@ -284,61 +246,23 @@ Deno.serve(async (request) => {
     const bookingFee = slab.fee;
     const vendorDue = Math.max(0, grandTotal - bookingFee);
     const bookingFeePaise = bookingFee * 100;
+    // Configuration errors must fail before reserving dates.
+    const razorpay = bookingFee > 0 ? razorpayAuthorization() : null;
     const primaryTitle = snapshotItems.map((p) => p.title).join(" + ") || "Wedding Service";
 
-    // 6. Zero-Fee Checkout Path (₹0 - ₹2,998)
-    if (bookingFee === 0) {
-      const { data: zeroRes, error: zeroErr } = await admin.rpc("create_zero_fee_booking", {
-        p_vendor_id: vendorId,
-        p_customer_name: customerName,
-        p_customer_phone: customerPhone,
-        p_customer_email: customerEmail,
-        p_event_date: startDate,
-        p_start_date: startDate,
-        p_end_date: endDate,
-        p_total_days: totalDays,
-        p_event_type: eventType,
-        p_package_id: snapshotItems[0]?.id || null,
-        p_package_title: primaryTitle,
-        p_total_amount: grandTotal,
-        p_selected_packages: snapshotItems,
-        p_add_ons: addOns,
-        p_special_notes: specialNotes,
-        p_referral_code: referralCode,
-        p_customer_contact_number: customerContactNumber,
-        p_customer_whatsapp_number: customerWhatsappNumber,
-        p_service_map_url: serviceMapUrl,
-        p_booking_description: bookingDescription,
-      });
-
-      if (zeroErr) {
-        throw zeroErr;
-      }
-
-      return json({
-        success: true,
-        isZeroFee: true,
-        bookingRecordId: zeroRes.booking_record_id,
-        bookingId: zeroRes.booking_id,
-        ticketId: zeroRes.ticket_id,
-        bookingStatus: "ADMIN_PENDING",
-        bookingFeeAmount: 0,
-        advanceAmount: 0,
-        dueAmount: grandTotal,
-        grandTotal,
-        totalDays,
-      });
-    }
-
-    // 7. Generate IDs and 15-minute soft lock for Paid Booking Fee
-    const bookingId = `bkg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    const ticketId = `RL-${Math.floor(10000 + Math.random() * 90000)}`;
+    // The key binds retries to the authenticated owner and the exact checkout.
+    const requestKey = await hmacHex("royallagn-checkout-v1", JSON.stringify({
+      customerId,vendorId,startDate,endDate,customerName,customerPhone,customerEmail,eventType,
+      snapshotItems,addOns,specialNotes,referralCode,eventStartAt,customerContactNumber,customerWhatsappNumber,serviceMapUrl,bookingDescription,
+    }));
+    const bookingId = `bkg_${crypto.randomUUID()}`;
+    const ticketId = `RL-${crypto.randomUUID()}`;
     const softLockExpiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
 
     // Insert pending_payment booking with 15-minute soft lock
-    const { data: newBooking, error: insertErr } = await admin
-      .from("vendor_bookings")
-      .insert({
+    const { data: newBooking, error: insertErr } = await admin.rpc("reserve_booking_checkout", {
+      p_request_key: requestKey,
+      p_payload: {
         booking_id: bookingId,
         ticket_id: ticketId,
         vendor_id: vendorId,
@@ -374,15 +298,36 @@ Deno.serve(async (request) => {
         customer_whatsapp_number: customerWhatsappNumber,
         service_map_url: serviceMapUrl,
         booking_description: bookingDescription,
-      })
-      .select("id")
-      .single();
+      },
+    });
 
-    if (insertErr) {
-      throw insertErr;
+    if (insertErr) return json({ error: insertErr.message }, insertErr.code === "23P01" ? 409 : 400);
+    if (!newBooking?.id) throw new Error("Reservation was not persisted");
+    const responsePayload = {
+      success:true,bookingRecordId:newBooking.id,bookingId:newBooking.booking_id,ticketId:newBooking.ticket_id,
+      bookingStatus:newBooking.booking_status,bookingFeeAmount:bookingFee,advanceAmount:bookingFee,dueAmount:vendorDue,grandTotal,totalDays,
+    };
+    if (bookingFee===0) return json({...responsePayload,isZeroFee:true});
+    if (["paid_advance","paid_booking_fee","paid","refunded"].includes(newBooking.payment_status)) return json({...responsePayload,alreadyProcessed:true});
+    if (/cancel|reject/i.test(newBooking.booking_status)) return json({error:"This booking is cancelled. Contact support before attempting another payment."},409);
+    if (!razorpay) throw new Error("Gateway configuration unavailable");
+    if (newBooking.razorpay_order_id) return json({...responsePayload,orderId:newBooking.razorpay_order_id,keyId:razorpay.keyId,currency:"INR",amountMinor:bookingFeePaise,softLockExpiresAt:newBooking.soft_lock_expires_at});
+    const {data:claim,error:claimError}=await admin.from("vendor_bookings").update({checkout_order_claimed_at:new Date().toISOString()})
+      .eq("id",newBooking.id).is("checkout_order_claimed_at",null).select("id").maybeSingle();
+    if (claimError) throw claimError;
+    if (!claim) {
+      // A previous request may have created an order but lost the database response.
+      const recovered=await fetch(`https://api.razorpay.com/v1/orders?receipt=${encodeURIComponent(newBooking.id)}`,{headers:{Authorization:razorpay.header}});
+      if (!recovered.ok) throw new Error("Unable to reconcile the previous order. Retry shortly; do not pay again.");
+      const orders=await recovered.json();
+      const order=orders.items?.find((o:any)=>o.receipt===newBooking.id && o.amount===bookingFeePaise && o.currency==="INR");
+      if (!order) return json({error:"Order creation is still being reconciled. Retry shortly; no new payment has been requested."},409);
+      const {error:saveError}=await admin.from("vendor_bookings").update({razorpay_order_id:order.id}).eq("id",newBooking.id);
+      if(saveError) throw saveError;
+      return json({...responsePayload,orderId:order.id,keyId:razorpay.keyId,currency:"INR",amountMinor:bookingFeePaise});
     }
 
-    // 8. Create Genuine Razorpay Test Order for Booking Fee
+    // 8. Create Razorpay Order for Booking Fee
     let razorpayOrderId = "";
     try {
       const rzpRes = await fetch("https://api.razorpay.com/v1/orders", {
@@ -398,8 +343,8 @@ Deno.serve(async (request) => {
           payment_capture: 1,
           notes: {
             booking_record_id: newBooking.id,
-            booking_id: bookingId,
-            ticket_id: ticketId,
+            booking_id: newBooking.booking_id,
+            ticket_id: newBooking.ticket_id,
             vendor_id: vendorId,
             customer_name: customerName,
             customer_phone: customerPhone,
@@ -413,33 +358,33 @@ Deno.serve(async (request) => {
       if (!rzpRes.ok) {
         const errBody = await rzpRes.text();
         console.error("Razorpay order creation failed:", errBody);
-        await admin.from("vendor_bookings").delete().eq("id", newBooking.id);
+        const {error:resetError}=await admin.from("vendor_bookings").update({checkout_order_claimed_at:null}).eq("id",newBooking.id);
+        if(resetError) throw resetError;
         return json({ error: `Razorpay order creation failed (${rzpRes.status}): ${errBody}` }, 400);
       }
 
       const orderData = await rzpRes.json();
       if (!orderData?.id) {
-        await admin.from("vendor_bookings").delete().eq("id", newBooking.id);
+
         return json({ error: "Razorpay order creation returned an invalid order ID" }, 400);
       }
       razorpayOrderId = orderData.id;
     } catch (rzpErr) {
-      await admin.from("vendor_bookings").delete().eq("id", newBooking.id);
+      // Preserve ambiguous gateway orders for receipt-based recovery, never delete the reservation.
       throw rzpErr;
     }
 
     // Update razorpay_order_id on booking
-    await admin
-      .from("vendor_bookings")
-      .update({ razorpay_order_id: razorpayOrderId })
-      .eq("id", newBooking.id);
+    const {error:orderSaveError} = await admin.from("vendor_bookings")
+      .update({ razorpay_order_id: razorpayOrderId }).eq("id", newBooking.id);
+    if (orderSaveError) throw new Error("Order created; database confirmation delayed. Retry the same booking to recover safely.");
 
     // Return safe checkout payload to client
     return json({
       success: true,
       bookingRecordId: newBooking.id,
-      bookingId,
-      ticketId,
+      bookingId:newBooking.booking_id,
+      ticketId:newBooking.ticket_id,
       orderId: razorpayOrderId,
       keyId: razorpay.keyId,
       currency: "INR",

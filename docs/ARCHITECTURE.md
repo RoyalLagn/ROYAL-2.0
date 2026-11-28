@@ -260,7 +260,14 @@ sequenceDiagram
     DB-->>Client: Refreshed entitlements
 ```
 
-Client UI is not proof of payment. Plan prices, verification, lifecycle processing, renewal windows, and feature entitlements are server-backed.
+Client UI is not proof of payment. Plan prices, verification, lifecycle processing, renewal windows, and feature entitlements are server-backed. Razorpay credentials default to live mode; an isolated test environment can explicitly select server-side `RAZORPAY_MODE=test` with a matching test key pair. The mode is never selected by a client request.
+
+Booking checkout follows the existing connection-fee model rather than the legacy 30% advance model. `create-booking-order` resolves active vendor packages and add-on prices from Supabase, authenticates the customer, and calls `reserve_booking_checkout`. Vendor-scoped transaction locks serialize reservations; deterministic checkout keys and unique gateway references protect retries. Zero-fee bookings retain the authenticated customer ID. Pending paid orders hold dates for 15 minutes; admin-pending, vendor-pending and accepted bookings also reserve dates.
+
+Checkout verification and signed booking webhooks both call service-only `finalize_verified_booking_payment`, which delegates normal captures to the existing connection-fee finalizer and preserves the admin review step. Captures received after cancellation or after another reservation wins an expired date are recorded and queued for refund. Order creation claims and receipt lookup recover a lost order-ID database write without opening a second checkout order. Customers can reconcile a pending booking against Razorpay from My Bookings without relying on a browser-stored signature.
+
+Offline bookings use the vendor-owned `create_offline_booking` RPC. Success requires a database-returned record; browser caches cannot supply saved booking records. Received amount, due amount and payment status agree, including zero received. Vendor/customer/admin reads use Supabase and RLS. Anonymous callers cannot invoke booking mutation RPCs, and clients cannot write booking financial/status columns directly. Refund completion requires a transaction reference; signed full-refund events reconcile the booking and refund request atomically. Refund initiation remains an administrative operation in Razorpay; marking it complete in the app does not send money.
+
 
 ### 7.8 Notifications
 

@@ -1,4 +1,3 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase } from "@/services/supabase";
 import {
   calculateBookingFinancials as calcFinancials,
@@ -228,10 +227,9 @@ export type CreateBookingOrderResponse = {
   grandTotal: number;
   totalDays: number;
   softLockExpiresAt?: string;
-  isSimulator?: boolean;
+  alreadyProcessed?: boolean;
 };
 
-const STORAGE_KEY_BOOKINGS = "royallagn.bookings.v1";
 
 const isUuid = (val?: string | null): boolean =>
   typeof val === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
@@ -319,33 +317,16 @@ export function calculateBookingFinancials(
   };
 }
 
-async function getLocalBookings(): Promise<VendorBooking[]> {
-  try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY_BOOKINGS);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-async function saveLocalBookings(list: VendorBooking[]): Promise<void> {
-  try {
-    await AsyncStorage.setItem(STORAGE_KEY_BOOKINGS, JSON.stringify(list));
-  } catch (err) {
-    console.warn("Could not save bookings to local storage", err);
-  }
-}
-
 async function extractEdgeFunctionError(error: any, fallbackMessage: string): Promise<string> {
   if (!error) return fallbackMessage;
   if (error && typeof error.context?.json === "function") {
     try {
-      const errBody = await error.context.json();
+      const errBody = await (error.context.clone?.() ?? error.context).json();
       if (errBody?.error) return String(errBody.error);
       if (errBody?.message) return String(errBody.message);
     } catch {
       try {
-        const textBody = await error.context.text();
+        const textBody = await (error.context.clone?.() ?? error.context).text();
         if (textBody && textBody.trim().length > 0) return textBody.trim();
       } catch {}
     }
@@ -356,7 +337,7 @@ async function extractEdgeFunctionError(error: any, fallbackMessage: string): Pr
 export const VendorBookingService = {
   /**
    * Calls create-booking-order Edge Function to validate dates,
-   * enforce 15-minute soft lock, calculate server-authoritative 30% advance,
+   * enforce a 15-minute soft lock, calculate the authoritative connection fee,
    * and create Razorpay Order.
    */
   async createBookingOrder(input: {
@@ -398,7 +379,7 @@ export const VendorBookingService = {
   /**
    * Calls verify-booking-payment Edge Function to cryptographically
    * verify HMAC-SHA256 signature, verify gateway payment status,
-   * transition booking to pending_vendor_confirmation, and notify vendor.
+   * transition booking to ADMIN_PENDING for administrative review.
    */
   async verifyBookingPayment(input: {
     bookingRecordId?: string;
@@ -406,14 +387,22 @@ export const VendorBookingService = {
     razorpayOrderId: string;
     razorpayPaymentId: string;
     razorpaySignature: string;
-  }): Promise<{ success: boolean; bookingId: string; ticketId: string }> {
+    recover?: boolean;
+  }): Promise<{ success: boolean; bookingId: string; ticketId: string; bookingStatus?: string; refundPending?: boolean }> {
     const { data, error } = await supabase.functions.invoke("verify-booking-payment", {
       body: input,
     });
 
     if (error) {
       const errorMsg = await extractEdgeFunctionError(error, "Failed to verify booking payment");
-      throw new Error(errorMsg);
+      let gatewayStatus: string | undefined;
+      let code: string | undefined;
+      try {
+        const payload = await error.context?.clone().json();
+        gatewayStatus = payload?.gatewayStatus;
+        code = payload?.code;
+      } catch {}
+      throw Object.assign(new Error(errorMsg), { gatewayStatus, code });
     }
     if (data && data.success) {
       return data;
@@ -541,13 +530,6 @@ export const VendorBookingService = {
       throw new Error("Booking creation failed to return a valid record.");
     }
 
-    // Cache locally as well for offline/fast read
-    try {
-      const local = await getLocalBookings();
-      local.unshift(createdBooking);
-      await saveLocalBookings(local);
-    } catch {}
-
     return createdBooking;
   },
 
@@ -565,48 +547,25 @@ export const VendorBookingService = {
     advanceAmount?: number;
     specialNotes?: string | null;
   }): Promise<VendorBooking> {
-    const bookingId = `bkg_off_${Date.now()}`;
-    const ticketId = `RL-${Math.floor(10000 + Math.random() * 90000)}`;
-    const total = input.totalAmount;
-    const advance = input.advanceAmount ?? Math.round(total * 0.30);
-    const due = total - advance;
-
-    const row = {
-      booking_id: bookingId,
-      ticket_id: ticketId,
-      vendor_id: input.vendorId,
-      customer_name: input.customerName.trim(),
-      customer_phone: input.customerPhone.trim(),
-      event_date: input.eventDate,
-      start_date: input.eventDate,
-      end_date: input.eventDate,
-      total_days: 1,
-      event_type: input.eventType || "Wedding",
-      package_title: input.packageTitle || "Offline Booking",
-      package_price: total,
-      total_amount: total,
-      advance_amount: advance,
-      due_amount: due,
-      booking_status: "confirmed",
-      payment_status: "paid_advance",
-      special_notes: input.specialNotes || null,
-      source: "offline",
-    };
-
-    try {
-      const { data, error } = await supabase.from("vendor_bookings").insert(row).select("*").single();
-      if (!error && data) {
-        return mapDbBooking(data);
-      }
-    } catch (err) {
-      console.warn("Could not insert offline booking into Supabase:", err);
+    const total = Number(input.totalAmount);
+    const advance = Number(input.advanceAmount ?? 0);
+    if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(advance) || advance < 0 || advance > total) {
+      throw new Error("Enter a valid booking total and received amount between zero and the total.");
     }
-
-    const localBooking = mapDbBooking({ ...row, id: `local_${Date.now()}` });
-    const local = await getLocalBookings();
-    local.unshift(localBooking);
-    await saveLocalBookings(local);
-    return localBooking;
+    const { data, error } = await supabase.rpc("create_offline_booking", {
+      p_vendor_id: input.vendorId,
+      p_customer_name: input.customerName.trim(),
+      p_customer_phone: input.customerPhone.replace(/\D/g, ""),
+      p_event_date: input.eventDate,
+      p_event_type: input.eventType || "Wedding",
+      p_package_title: input.packageTitle || "Offline Booking",
+      p_total_amount: total,
+      p_advance_amount: advance,
+      p_notes: input.specialNotes || null,
+    });
+    if (error) throw new Error(`Booking was not confirmed saved. Retry with the same details: ${error.message}`);
+    if (!data?.id || !isUuid(data.id)) throw new Error("Server did not confirm booking persistence. Retry with the same details.");
+    return mapDbBooking(data);
   },
 
   /**
@@ -849,21 +808,10 @@ export const VendorBookingService = {
    */
   async processAdminRefund(bookingId: string, notes?: string, txnRef?: string): Promise<any> {
     const uuid = await resolveBookingUuid(bookingId);
-    try {
-      const { data, error } = await supabase.rpc("process_booking_refund", {
-        p_booking_id: uuid,
-        p_refund_status: "refunded",
-        p_txn_ref: txnRef || null,
-        p_notes: notes || "Processed manually by admin",
-      });
-      if (!error) return data;
-      console.warn("process_booking_refund error, falling back to process_admin_refund:", error.message);
-    } catch {}
-
-    const { data, error } = await supabase.rpc("process_admin_refund", {
-      target_booking_id: uuid,
-      ref_notes: notes || "Processed manually by admin",
-      txn_ref: txnRef || null,
+    if (!txnRef?.trim()) throw new Error("Enter the completed refund transaction reference before marking it refunded.");
+    const { data, error } = await supabase.rpc("process_booking_refund", {
+      p_booking_id: uuid, p_refund_status: "refunded", p_txn_ref: txnRef.trim(),
+      p_notes: notes || "Processed manually by admin",
     });
     if (error) throw error;
     return data;
@@ -913,35 +861,13 @@ export const VendorBookingService = {
    * Excludes uncompleted pending_payment checkouts.
    */
   async getVendorBookings(vendorId: string): Promise<VendorBooking[]> {
-    let remote: VendorBooking[] = [];
-    try {
-      const { data, error } = await supabase
-        .from("vendor_bookings")
-        .select("*, vendors(id, business_name, contact_phone, logo_url, city, slug)")
-        .eq("vendor_id", vendorId)
-        .not("booking_status", "in", '("pending_payment","ADMIN_PENDING","admin_pending","pending")')
-        .order("created_at", { ascending: false });
-
-      if (!error && Array.isArray(data)) {
-        remote = data.map(mapDbBooking);
-      }
-    } catch {
-      // use local
-    }
-
-    const local = (await getLocalBookings()).filter(
-      (b) =>
-        b.vendor_id === vendorId &&
-        b.booking_status !== "pending_payment" &&
-        b.booking_status !== "ADMIN_PENDING" &&
-        b.booking_status !== "admin_pending" &&
-        b.booking_status !== "pending"
-    );
-    const map = new Map<string, VendorBooking>();
-    for (const item of [...local, ...remote]) {
-      map.set(item.id, item);
-    }
-    return Array.from(map.values()).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const { data, error } = await supabase.from("vendor_bookings")
+      .select("*, vendors(id, business_name, contact_phone, logo_url, city, slug)")
+      .eq("vendor_id", vendorId)
+      .not("booking_status", "in", '("pending_payment","ADMIN_PENDING","admin_pending","pending")')
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return (data ?? []).map(mapDbBooking);
   },
 
   /**
@@ -950,7 +876,7 @@ export const VendorBookingService = {
   async getVendorBookingsForDate(vendorId: string, date: string): Promise<VendorBooking[]> {
     const all = await this.getVendorBookings(vendorId);
     return all.filter((b) => {
-      if (b.booking_status === "cancelled_by_vendor" || b.booking_status === "cancelled") return false;
+      if (/cancel|reject/i.test(b.booking_status)) return false;
       if (b.event_date === date || b.start_date === date || b.end_date === date) return true;
       if (b.start_date && b.end_date) {
         return date >= b.start_date && date <= b.end_date;
@@ -968,29 +894,11 @@ export const VendorBookingService = {
     const { data: authData, error: authError } = await supabase.auth.getUser();
     if (authError || authData.user?.id !== customerId) return [];
 
-    let remote: VendorBooking[] = [];
-    try {
-      const { data, error } = await supabase
-        .from("vendor_bookings")
-        .select("*, vendors(id, business_name, contact_phone, logo_url, city, slug)")
-        .eq("customer_id", customerId)
-        .order("created_at", { ascending: false });
-      if (!error && Array.isArray(data)) {
-        remote = data.map(mapDbBooking);
-      }
-    } catch {
-      // Only this authenticated customer's cached records may be used offline.
-    }
-
-    const local = (await getLocalBookings()).filter(
-      (booking) => booking.customer_id === customerId,
-    );
-
-    const map = new Map<string, VendorBooking>();
-    for (const item of [...local, ...remote]) {
-      map.set(item.id, item);
-    }
-    return Array.from(map.values()).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const { data, error } = await supabase.from("vendor_bookings")
+      .select("*, vendors(id, business_name, contact_phone, logo_url, city, slug)")
+      .eq("customer_id", customerId).order("created_at", { ascending: false });
+    if (error) throw error;
+    return (data ?? []).map(mapDbBooking);
   },
 
   /**
@@ -1027,34 +935,18 @@ export const VendorBookingService = {
       // fallback
     }
 
-    const local = await getLocalBookings();
-    return local.find((b) => refs.some((r) => b.booking_id === r || b.ticket_id === r || b.id === r)) || null;
+    return null;
   },
 
   /**
    * Admin: Lists all bookings
    */
   async listAllBookingsForAdmin(): Promise<VendorBooking[]> {
-    let remote: VendorBooking[] = [];
-    try {
-      const { data, error } = await supabase
-        .from("vendor_bookings")
-        .select("*, vendors(id, business_name, contact_phone, logo_url, city, slug)")
-        .order("created_at", { ascending: false });
-
-      if (!error && Array.isArray(data)) {
-        remote = data.map(mapDbBooking);
-      }
-    } catch {
-      // fallback
-    }
-
-    const local = await getLocalBookings();
-    const map = new Map<string, VendorBooking>();
-    for (const item of [...local, ...remote]) {
-      map.set(item.id, item);
-    }
-    return Array.from(map.values()).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const { data, error } = await supabase.from("vendor_bookings")
+      .select("*, vendors(id, business_name, contact_phone, logo_url, city, slug)")
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return (data ?? []).map(mapDbBooking);
   },
 
   /**
@@ -1112,7 +1004,7 @@ export const VendorBookingService = {
 
 function mapDbBooking(row: any): VendorBooking {
   const total = Number(row.total_amount || 0);
-  const advance = typeof row.advance_amount === "number" ? Number(row.advance_amount) : Math.round(total * 0.30);
+  const advance = Number(row.advance_amount ?? 0);
   const due = typeof row.due_amount === "number" ? Number(row.due_amount) : (total - advance);
 
   let selectedPkgs: SelectedPackageSummary[] = [];
@@ -1167,7 +1059,7 @@ function mapDbBooking(row: any): VendorBooking {
     advance_amount: advance,
     due_amount: due,
     booking_status: (row.booking_status || "pending") as BookingStatus,
-    payment_status: (row.payment_status || "paid_advance") as PaymentStatus,
+    payment_status: (row.payment_status || "pending") as PaymentStatus,
     soft_lock_expires_at: row.soft_lock_expires_at || null,
     razorpay_payment_id: row.razorpay_payment_id || null,
     razorpay_order_id: row.razorpay_order_id || null,

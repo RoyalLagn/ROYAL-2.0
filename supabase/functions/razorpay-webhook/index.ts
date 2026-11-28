@@ -69,53 +69,69 @@ Deno.serve(async (request) => {
     }
 
     const paymentLookup = admin.from("subscription_payments").select("id,vendor_id,amount,amount_minor,currency,payment_status,razorpay_order_id,razorpay_payment_id,metadata");
-    const { data: payment } = orderId
+    const { data: payment, error: paymentLookupError } = orderId
       ? await paymentLookup.eq("razorpay_order_id", orderId).maybeSingle()
       : refundEntity?.payment_id
         ? await paymentLookup.eq("razorpay_payment_id", refundEntity.payment_id).maybeSingle()
-        : { data: null };
+        : { data: null, error: null };
+    if (paymentLookupError) throw paymentLookupError;
     if (!payment) {
       const featuredLookup = admin.from("featured_vendor_payments").select("id,placement_id,vendor_id,amount_minor,currency,payment_status,razorpay_order_id,razorpay_payment_id,metadata");
-      const { data: featured } = orderId
+      const { data: featured, error: featuredLookupError } = orderId
         ? await featuredLookup.eq("razorpay_order_id", orderId).maybeSingle()
         : refundEntity?.payment_id
           ? await featuredLookup.eq("razorpay_payment_id", refundEntity.payment_id).maybeSingle()
-          : { data: null };
+          : { data: null, error: null };
+      if (featuredLookupError) throw featuredLookupError;
       if (!featured) {
         // Check if event belongs to a direct booking
-        const bookingLookup = admin.from("vendor_bookings").select("id, booking_id, ticket_id, booking_status, payment_status, vendor_id, customer_id, customer_name, event_type, event_date, advance_amount, razorpay_order_id, razorpay_payment_id");
-        const { data: booking } = orderId
+        const bookingLookup = admin.from("vendor_bookings").select("id, booking_id, ticket_id, booking_status, payment_status, vendor_id, customer_id, customer_name, event_type, event_date, advance_amount, booking_fee_amount, total_amount, razorpay_order_id, razorpay_payment_id");
+        let { data: booking, error: bookingLookupError } = orderId
           ? await bookingLookup.eq("razorpay_order_id", orderId).maybeSingle()
-          : paymentEntity?.id
-            ? await bookingLookup.eq("razorpay_payment_id", paymentEntity.id).maybeSingle()
-            : { data: null };
+          : (refundEntity?.payment_id || paymentEntity?.id)
+            ? await bookingLookup.eq("razorpay_payment_id", refundEntity?.payment_id || paymentEntity.id).maybeSingle()
+            : { data: null, error: null };
+        if (bookingLookupError) throw bookingLookupError;
+        const reservationId = paymentEntity?.notes?.booking_record_id || orderEntity?.notes?.booking_record_id;
+        if (!booking && orderId && /^[0-9a-f-]{36}$/i.test(reservationId || "")) {
+          const {data:orphan,error:orphanError}=await admin.from("vendor_bookings").select("*").eq("id",reservationId).maybeSingle();
+          if(orphanError) throw orphanError;
+          if(orphan && !orphan.razorpay_order_id && Number(paymentEntity?.amount)===Math.round(Number(orphan.booking_fee_amount)*100) && paymentEntity?.currency==="INR") {
+            const {data:linked,error:linkError}=await admin.from("vendor_bookings").update({razorpay_order_id:orderId})
+              .eq("id",orphan.id).is("razorpay_order_id",null).select("*").maybeSingle();
+            if(linkError) throw linkError;
+            if(!linked) throw new Error("Booking order reconciliation was not confirmed; retry webhook");
+            booking=linked;
+          }
+        }
+        if (!booking && reservationId) throw new Error("Booking payment reservation could not be reconciled; retry webhook");
 
         if (booking) {
           if (["payment.captured", "order.paid"].includes(eventType) && paymentEntity?.id) {
-            if (booking.booking_status === "pending_payment") {
-              await admin.from("vendor_bookings").update({
-                booking_status: "pending_vendor_confirmation",
-                payment_status: "paid_advance",
-                razorpay_payment_id: paymentEntity.id,
-                soft_lock_expires_at: null,
-                updated_at: new Date().toISOString(),
-              }).eq("id", booking.id);
-
-              try {
-                await admin.from("vendor_notifications").insert({
-                  vendor_id: booking.vendor_id,
-                  title: "New Wedding Booking Request Received!",
-                  body: `New booking request from ${booking.customer_name} for ${booking.event_type} on ${booking.event_date}. Advance paid. Please confirm within 24 hours.`,
-                  kind: "booking_request",
-                  is_read: false,
-                });
-              } catch (_) {}
-              try {
-                await admin.rpc("record_booking_referral_commission", { p_booking_id: booking.id });
-              } catch (_) {}
+            const expectedPaise=Math.round(Number(booking.booking_fee_amount || booking.advance_amount)*100);
+            if (paymentEntity.order_id!==booking.razorpay_order_id || Number(paymentEntity.amount)!==expectedPaise
+              || paymentEntity.currency!=="INR" || paymentEntity.status!=="captured" || expectedPaise<=0) {
+              throw new Error("Booking webhook payment does not match the stored gateway order");
             }
+            const {data:finalized,error:finalizeError}=await admin.rpc("finalize_verified_booking_payment",{
+              p_booking_id:booking.id,p_payment_id:paymentEntity.id,p_order_id:paymentEntity.order_id,p_method:paymentEntity.method ?? null,
+            });
+            if(finalizeError) throw finalizeError;
+            if(!finalized?.success) throw new Error("Booking payment finalization was not confirmed");
+          } else if (eventType === "payment.failed") {
+            const {error:failedError}=await admin.from("vendor_bookings").update({payment_status:"failed"})
+              .eq("id",booking.id).eq("booking_status","pending_payment").in("payment_status",["pending","failed"]);
+            if(failedError) throw failedError;
+          } else if (["refund.processed","refund.failed"].includes(eventType)) {
+            if (!refundEntity?.id || refundEntity.payment_id!==booking.razorpay_payment_id || refundEntity.currency!=="INR") throw new Error("Refund payment mismatch");
+            const {error:refundError}=await admin.rpc("reconcile_booking_gateway_refund",{
+              p_booking_id:booking.id,p_payment_id:refundEntity.payment_id,p_refund_id:refundEntity.id,
+              p_amount_minor:refundEntity.amount,p_status:eventType==="refund.processed"?"refunded":"failed",
+            });
+            if(refundError) throw refundError;
           }
-          await admin.from("subscription_webhook_events").update({ processing_status: "processed", processed_at: new Date().toISOString() }).eq("id", eventRowId);
+          const {error:eventSaveError}=await admin.from("subscription_webhook_events").update({ processing_status: "processed", processed_at: new Date().toISOString() }).eq("id", eventRowId);
+          if(eventSaveError) throw eventSaveError;
           return json({ received: true, reconciled_booking: booking.booking_id });
         }
 

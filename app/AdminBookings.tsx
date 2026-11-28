@@ -169,7 +169,7 @@ export default function AdminBookings() {
     b.booking_status === "cancelled";
 
   const isRefundQueue = (b: VendorBooking) =>
-    isCancelled(b) && (b.refund_status !== "refunded" || (b.booking_fee_amount || b.advance_amount || 0) > 0);
+    isCancelled(b) && Number(b.refund_amount || 0) > 0 && Boolean(b.refund_status);
 
   const counts = useMemo(
     () => ({

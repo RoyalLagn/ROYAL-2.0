@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useRef } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -191,7 +191,9 @@ export default function VendorLedgerModal({
     );
   };
 
+  const offlineSaveLockRef = useRef(false);
   const handleCreateOffline = async () => {
+    if (offlineSaveLockRef.current) return;
     if (!offlineName.trim()) {
       Alert.alert("Name required", "Enter the customer or client name.");
       return;
@@ -207,6 +209,7 @@ export default function VendorLedgerModal({
       return;
     }
 
+    offlineSaveLockRef.current=true;
     setOfflineSubmitting(true);
     try {
       await VendorBookingService.createOfflineBooking({
@@ -232,6 +235,7 @@ export default function VendorLedgerModal({
     } catch (err) {
       Alert.alert("Could not save", err instanceof Error ? err.message : "Please try again.");
     } finally {
+      offlineSaveLockRef.current=false;
       setOfflineSubmitting(false);
     }
   };

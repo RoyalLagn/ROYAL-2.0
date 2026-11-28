@@ -22,7 +22,7 @@ const client = {
     return {
       select() { return this; },
       eq(key, value) { filters.push([key, value]); return this; },
-      async order() { if (remoteError) throw new Error('offline'); return { data: [], error: null }; },
+      async order() { if (remoteError) throw new Error('offline'); return { data: cached.filter(b => b.customer_id === filters.at(-1)?.[1]), error: null }; },
     };
   },
 };
@@ -57,11 +57,12 @@ const service = moduleStub.exports.VendorBookingService;
   result = await service.getCustomerBookings('bob');
   assert.deepEqual(Array.from(result, b => b.id), ['b']);
   remoteError = true;
-  assert.deepEqual(Array.from(await service.getCustomerBookings('bob'), b => b.id), ['b']);
+  await assert.rejects(service.getCustomerBookings('bob'), /offline/);
+  assert.equal(storageReads, 0, 'shared local cache must never be read');
   user = null;
   assert.equal((await service.getCustomerBookings('bob')).length, 0);
   authError = new Error('expired');
   user = { id: 'alice' };
   assert.equal((await service.getCustomerBookings('alice')).length, 0);
-  console.log('PASS: guest, logout, expired auth, owner mismatch, account switch and isolated cache fallback');
+  console.log('PASS: guest, logout, expired auth, owner mismatch, account switch and database-only records with no shared cache fallback');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useRef } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -87,6 +87,7 @@ export default function AddOfflineBookingModal({
   const [paymentStatus, setPaymentStatus] = useState<"paid_full" | "paid_advance" | "pending">("paid_advance");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const saveLockRef = useRef(false);
 
   useEffect(() => {
     if (visible) {
@@ -109,6 +110,7 @@ export default function AddOfflineBookingModal({
   };
 
   const handleSave = async () => {
+    if (saveLockRef.current) return;
     if (!vendorId) {
       Alert.alert("Vendor Required", "Vendor session not found. Please log in.");
       return;
@@ -135,6 +137,7 @@ export default function AddOfflineBookingModal({
       return;
     }
 
+    saveLockRef.current = true;
     setSubmitting(true);
     try {
       await VendorTransactionsService.createOfflineTransaction({
@@ -164,6 +167,7 @@ export default function AddOfflineBookingModal({
     } catch (err) {
       Alert.alert("Save Failed", err instanceof Error ? err.message : "Unable to record offline transaction.");
     } finally {
+      saveLockRef.current = false;
       setSubmitting(false);
     }
   };

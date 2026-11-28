@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Platform,
   ScrollView,
@@ -124,6 +125,20 @@ export default function CustomerBookingsScreen() {
     [customerId, bookingsOwner, bookingRecords],
   );
   const [loadingBookings, setLoadingBookings] = useState(true);
+  const [verifyingBookingId,setVerifyingBookingId] = useState<string | null>(null);
+  const verificationLock = useRef(false);
+  const retryPaymentVerification = async (booking: VendorBooking) => {
+    if (verificationLock.current) return;
+    verificationLock.current=true;
+    setVerifyingBookingId(booking.id);
+    try {
+      await VendorBookingService.verifyBookingPayment({bookingRecordId:booking.id,razorpayOrderId:booking.razorpay_order_id || "",
+        razorpayPaymentId:"",razorpaySignature:"",recover:true});
+      await loadBookings();
+    } catch(error) {
+      Alert.alert("Payment Verification",error instanceof Error ? error.message : "Unable to verify payment. Retry shortly; do not pay again if debited.");
+    } finally { verificationLock.current=false; setVerifyingBookingId(null); }
+  };
   const [expandedCardIds, setExpandedCardIds] = useState<Record<string, boolean>>({});
   const [selectedTicketBooking, setSelectedTicketBooking] = useState<VendorBooking | null>(null);
   const [selectedDetailsBookingRef, setSelectedDetailsBookingRef] = useState<string | null>(null);
@@ -887,8 +902,12 @@ export default function CustomerBookingsScreen() {
                         <View style={styles.pendingBanner}>
                           <Text style={styles.pendingBannerTitle}>⏳ Payment Unverified</Text>
                           <Text style={styles.pendingBannerText}>
-                            Your booking reservation fee is pending payment verification. Please complete payment to forward this booking to the vendor.
+                            Your booking fee has not been verified. If debited, retry verification before making another payment.
                           </Text>
+                          <Pressable accessibilityRole="button" accessibilityLabel={`Retry payment verification ${booking.ticket_id}`}
+                            disabled={verifyingBookingId !== null} onPress={() => void retryPaymentVerification(booking)}>
+                            <Text style={[styles.pendingBannerTitle,{color:PINK}]}>{verifyingBookingId===booking.id ? "Verifying Payment…" : "Retry Payment Verification"}</Text>
+                          </Pressable>
                         </View>
                       ) : (
                         <View style={styles.confirmedBanner}>

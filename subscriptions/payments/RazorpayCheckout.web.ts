@@ -6,40 +6,44 @@ declare global {
   }
 }
 
+let checkoutLoading: Promise<void> | null = null;
+const CHECKOUT_LOAD_TIMEOUT_MS = 15000;
+
 async function loadCheckout() {
   if (window.Razorpay) return;
-  await new Promise<void>((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>('script[data-royallagn-razorpay="true"]');
-    if (existing) {
-      if (existing.dataset.loadState === "failed") {
-        existing.remove();
-        reject(new Error("Razorpay Checkout could not load. Check your connection and try again."));
-        return;
-      }
-      if (existing.dataset.loadState === "loaded") {
-        if (window.Razorpay) resolve();
-        else reject(new Error("Razorpay Checkout is unavailable. Refresh the page and try again."));
-        return;
-      }
-      existing.addEventListener("load", () => resolve(), { once: true });
-      existing.addEventListener("error", () => reject(new Error("Razorpay Checkout could not load")), { once: true });
-      return;
+  if (checkoutLoading) return checkoutLoading;
+  checkoutLoading = new Promise<void>((resolve, reject) => {
+    let script = document.querySelector<HTMLScriptElement>('script[data-royallagn-razorpay="true"]');
+    if (script?.dataset.loadState === "failed" || script?.dataset.loadState === "loaded") {
+      script.remove();
+      script = null;
     }
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.async = true;
-    script.dataset.royallagnRazorpay = "true";
-    script.onload = () => {
-      script.dataset.loadState = "loaded";
-      if (window.Razorpay) resolve();
-      else reject(new Error("Razorpay Checkout is unavailable. Refresh the page and try again."));
+    const isNew = !script;
+    const target = script || document.createElement("script");
+    let settled = false;
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      target.removeEventListener("load", onLoad);
+      target.removeEventListener("error", onError);
+      target.dataset.loadState = error ? "failed" : "loaded";
+      if (error) { target.remove(); reject(error); }
+      else resolve();
     };
-    script.onerror = () => {
-      script.dataset.loadState = "failed";
-      reject(new Error("Razorpay Checkout could not load. Check your connection and try again."));
-    };
-    document.head.appendChild(script);
-  });
+    const onLoad = () => finish(window.Razorpay ? undefined : new Error("Razorpay Checkout is unavailable. Please try again."));
+    const onError = () => finish(new Error("Razorpay Checkout could not load. Check your connection and try again."));
+    const timeout = setTimeout(() => finish(new Error("Razorpay Checkout timed out. Check your connection and retry the same booking.")), CHECKOUT_LOAD_TIMEOUT_MS);
+    target.addEventListener("load", onLoad);
+    target.addEventListener("error", onError);
+    if (isNew) {
+      target.src = "https://checkout.razorpay.com/v1/checkout.js";
+      target.async = true;
+      target.dataset.royallagnRazorpay = "true";
+      document.head.appendChild(target);
+    }
+  }).finally(() => { checkoutLoading = null; });
+  return checkoutLoading;
 }
 
 export async function openRazorpayCheckout(options: RazorpayCheckoutOptions): Promise<RazorpayCheckoutResult> {
@@ -49,6 +53,7 @@ export async function openRazorpayCheckout(options: RazorpayCheckoutOptions): Pr
   await loadCheckout();
   return await new Promise<RazorpayCheckoutResult>((resolve, reject) => {
     let isResolved = false;
+    let lastFailureMessage: string | null = null;
     const checkout = new window.Razorpay!({
       key: options.keyId,
       order_id: options.orderId,
@@ -61,18 +66,22 @@ export async function openRazorpayCheckout(options: RazorpayCheckoutOptions): Pr
       modal: {
         ondismiss: () => {
           if (!isResolved) {
-            reject(new Error("Payment cancelled"));
+            isResolved = true;
+            reject(new Error(lastFailureMessage || "Payment cancelled"));
           }
         },
       },
       handler: (response: RazorpayCheckoutResult) => {
+        if (isResolved) return;
         isResolved = true;
         resolve(response);
       },
     });
     checkout.on("payment.failed", (response) => {
       if (!isResolved) {
-        reject(new Error(response?.error?.description ?? "Payment failed"));
+        // Razorpay keeps Checkout open so the customer can retry the same order.
+        // Settle only on success or dismissal, otherwise a retry's success is lost.
+        lastFailureMessage = response?.error?.description ?? "Payment failed";
       }
     });
     checkout.open();

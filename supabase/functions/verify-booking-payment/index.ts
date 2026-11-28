@@ -30,13 +30,28 @@ Deno.serve(async (request) => {
     }
     const bookingRecordId = String(body.bookingRecordId ?? "").trim();
     const bookingId = String(body.bookingId ?? "").trim();
-    const razorpayOrderId = String(body.razorpayOrderId ?? body.razorpay_order_id ?? "").trim();
-    const razorpayPaymentId = String(body.razorpayPaymentId ?? body.razorpay_payment_id ?? "").trim();
+    let razorpayOrderId = String(body.razorpayOrderId ?? body.razorpay_order_id ?? "").trim();
+    let razorpayPaymentId = String(body.razorpayPaymentId ?? body.razorpay_payment_id ?? "").trim();
     const razorpaySignature = String(body.razorpaySignature ?? body.razorpay_signature ?? "").trim();
 
-    if ((!bookingRecordId && !bookingId) || !razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+    if ((!bookingRecordId && !bookingId) || (body.recover !== true && (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature))) {
       return json({ error: "Booking reference, Order ID, Payment ID, and Cryptographic Signature are required." }, 400);
     }
+
+    if (!/^[A-Za-z0-9_-]+$/.test(bookingRecordId || bookingId)) return json({error:"Invalid booking reference"},400);
+    // 2. Caller Authorization & Ownership Verification:
+    // If booking is associated with a registered customer account, enforce caller ownership
+    let callerUser: any = null;
+    let isServiceRole = false;
+    try {
+      const caller = await resolveCallerUser(request);
+      callerUser = caller.user;
+      isServiceRole = caller.isServiceRole;
+    } catch (authErr) {
+      return json({ error: errorMessage(authErr, "Invalid authentication session token") }, 401);
+    }
+
+    if (!isServiceRole && !callerUser) return json({error:"Authentication required"},401);
 
     // 1. Fetch booking record safely (preventing Postgres UUID syntax errors)
     const admin = serviceClient();
@@ -56,50 +71,37 @@ Deno.serve(async (request) => {
 
     const { data: booking, error: fetchErr } = await query.maybeSingle();
 
-    if (fetchErr || !booking) {
-      console.error("Booking lookup failed:", fetchErr, "params:", { bookingRecordId, bookingId });
-      return json({ error: "Booking record not found" }, 404);
+    if (fetchErr) {
+      console.error("Booking lookup failed:", fetchErr);
+      return json({error:"Booking lookup temporarily unavailable. Retry verification; do not pay again."},503);
     }
-
-    // 2. Caller Authorization & Ownership Verification:
-    // If booking is associated with a registered customer account, enforce caller ownership
-    let callerUser: any = null;
-    let isServiceRole = false;
-    try {
-      const caller = await resolveCallerUser(request);
-      callerUser = caller.user;
-      isServiceRole = caller.isServiceRole;
-    } catch (authErr) {
-      return json({ error: errorMessage(authErr, "Invalid authentication session token") }, 401);
-    }
+    if (!booking) return json({error:"Booking record no longer exists",code:"BOOKING_NOT_FOUND"},404);
 
     if (!isServiceRole) {
       if (!callerUser) {
         return json({ error: "Authentication required: Please sign in to verify booking payment." }, 401);
       }
-      if (booking.customer_id && callerUser.id !== booking.customer_id) {
+      if (!booking.customer_id || callerUser.id !== booking.customer_id) {
         return json({ error: "Security violation: You do not own this booking reservation." }, 403);
       }
     }
 
-    // 3. Idempotency: if already verified or confirmed, return safe success immediately
-    if (["ADMIN_PENDING", "VENDOR_PENDING", "ACCEPTED", "pending_vendor_confirmation", "confirmed"].includes(booking.booking_status) && ["paid_advance", "paid_booking_fee", "paid"].includes(booking.payment_status)) {
-      return json({
-        success: true,
-        alreadyProcessed: true,
-        bookingId: booking.booking_id,
-        ticketId: booking.ticket_id,
-        bookingStatus: booking.booking_status,
-        bookingFeeAmount: booking.booking_fee_amount || booking.advance_amount,
-      });
-    }
-
-    // 3. Cryptographic HMAC-SHA256 signature verification (Mandatory)
+    if (booking.source !== "online" || !booking.razorpay_order_id) return json({error:"No gateway order is linked to this booking"},400);
     const razorpay = razorpayAuthorization();
-    const expectedSignature = await hmacHex(razorpay.keySecret, `${razorpayOrderId}|${razorpayPaymentId}`);
-    if (!constantTimeEqual(expectedSignature, razorpaySignature)) {
-      return json({ error: "Cryptographic signature mismatch. Payment verification rejected." }, 400);
+    if (body.recover === true) {
+      razorpayOrderId = booking.razorpay_order_id;
+      const recovered = await fetch(`https://api.razorpay.com/v1/orders/${razorpayOrderId}/payments`, {headers:{Authorization:razorpay.header}});
+      if (!recovered.ok) return json({error:"Gateway reconciliation unavailable. Retry verification; do not pay again."},503);
+      const payments = await recovered.json();
+      const captured = payments.items?.find((p:any)=>p.status === "captured" || p.status === "authorized");
+      if (!captured) return json({error:"Payment is not yet captured. Retry verification if your account was debited.",gatewayStatus:"pending"},409);
+      razorpayPaymentId = captured.id;
+    } else {
+      if (booking.razorpay_order_id !== razorpayOrderId) return json({error:"Order ID does not match this booking"},400);
+      const expectedSignature = await hmacHex(razorpay.keySecret, `${booking.razorpay_order_id}|${razorpayPaymentId}`);
+      if (!constantTimeEqual(expectedSignature, razorpaySignature)) return json({error:"Cryptographic signature mismatch"},400);
     }
+    if (!/^pay_[A-Za-z0-9]+$/.test(razorpayPaymentId)) return json({error:"Invalid payment ID"},400);
 
     // 4. Server-Side Gateway API Verification:
     // Fetch payment entity directly from Razorpay to guarantee payment exists, is captured, and matches server amount
@@ -186,7 +188,7 @@ Deno.serve(async (request) => {
     // 5. Authoritative Atomic Database Payment Finalization
     // finalize_connection_booking_fee is the authoritative database path.
     // It enforces row-locking, ownership, status transition to ADMIN_PENDING, notifications, and referral commission.
-    const { data: finalizeData, error: finalizeError } = await admin.rpc("finalize_connection_booking_fee", {
+    const { data: finalizeData, error: finalizeError } = await admin.rpc("finalize_verified_booking_payment", {
       p_booking_id: booking.id,
       p_payment_id: razorpayPaymentId,
       p_order_id: razorpayOrderId,
@@ -210,6 +212,7 @@ Deno.serve(async (request) => {
       bookingFeeAmount: finalizeData.booking_fee_amount || expectedFee,
       advanceAmount: finalizeData.booking_fee_amount || expectedFee,
       dueAmount: booking.due_amount,
+      refundPending: finalizeData.refund_pending === true,
     });
   } catch (err) {
     console.error("Error verifying payment:", err);
