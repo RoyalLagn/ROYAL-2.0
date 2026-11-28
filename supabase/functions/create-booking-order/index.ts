@@ -1,3 +1,6 @@
+import {issueBookingReferralToken,verifyBookingReferralToken,findBookingReferrer} from "../_shared/bookingReferral.ts";
+import {checkRateLimit} from "../_shared/rateLimit.ts";
+import { isPerDayBookingPackage } from "../_shared/bookingPriceRules.ts";
 import {
   corsHeaders,
   errorMessage,
@@ -85,9 +88,23 @@ Deno.serve(async (request) => {
       customerId = body.customerId ? String(body.customerId).trim() : null;
     }
 
+    if (body.action === "prepare-referral") {
+      if (!authenticatedUser || !customerId || !vendorId) return json({error:"Sign in and select a vendor before preparing a referral."},401);
+      if (!await checkRateLimit(admin, `booking-referral:${customerId}`, 30, 600)) return json({error:"Too many referral checks. Try again shortly."},429);
+      const code=String(body.referralCode||"").trim().toUpperCase();
+      if (!/^[A-Z0-9_-]{3,64}$/.test(code)) return json({error:"Invalid referral link code"},400);
+      try { await findBookingReferrer(admin,code,customerId); return json(await issueBookingReferralToken(code,customerId,vendorId)); }
+      catch(cause) { return json({error:errorMessage(cause,"Unable to validate referral link")},400); }
+    }
+    let referralCode: string | null = null;
+    if (body.referralToken) {
+      try { referralCode=await verifyBookingReferralToken(String(body.referralToken),String(customerId),vendorId); await findBookingReferrer(admin,referralCode,String(customerId)); }
+      catch(cause) { return json({error:errorMessage(cause,"Referral verification failed")},400); }
+      if (body.referralCode && String(body.referralCode).trim().toUpperCase() !== referralCode) return json({error:"Referral code cannot be changed for this booking."},400);
+    } else if (body.referralCode) return json({error:"Referral code must come from a verified referral link."},400);
+
     const eventType = String(body.eventType ?? "Wedding").trim();
     const specialNotes = body.specialNotes ? String(body.specialNotes).trim() : null;
-    const referralCode = body.referralCode ? String(body.referralCode).trim() : null;
     const selectedPackageIds = Array.isArray(body.selectedPackageIds) ? body.selectedPackageIds : [];
     let addOns = Array.isArray(body.addOns) ? body.addOns : [];
 
@@ -186,9 +203,7 @@ Deno.serve(async (request) => {
 
     const snapshotItems = packagesData.map((pkg) => {
       const unitPrice = Number(pkg.discounted_price ?? pkg.price ?? 0);
-      const duration = (pkg.duration_label || "").toLowerCase();
-      const priceType = (pkg.price_type || "").toLowerCase();
-      const isPerDay = duration.includes("day") || duration.includes("daily") || priceType === "starting" || !priceType;
+      const isPerDay = isPerDayBookingPackage(pkg);
       const daysApplied = isPerDay ? totalDays : 1;
       const subtotal = Math.round(unitPrice * daysApplied);
 
@@ -216,27 +231,7 @@ Deno.serve(async (request) => {
     let royallagnAllocation = slab.fee;
     let hasValidReferral = false;
 
-    if (referralCode) {
-      const cleanRef = referralCode.toUpperCase();
-      const { data: refCheck } = await admin
-        .from("referral_profiles")
-        .select("customer_id")
-        .eq("referral_code", cleanRef)
-        .maybeSingle();
-
-      if (refCheck && refCheck.customer_id !== customerId) {
-        hasValidReferral = true;
-      } else {
-        const { data: profCheck } = await admin
-          .from("profiles")
-          .select("id")
-          .eq("referral_code", cleanRef)
-          .maybeSingle();
-        if (profCheck && profCheck.id !== customerId) {
-          hasValidReferral = true;
-        }
-      }
-    }
+    hasValidReferral = Boolean(referralCode);
 
     if (hasValidReferral) {
       referralAllocation = slab.refReward;
@@ -291,6 +286,8 @@ Deno.serve(async (request) => {
         payment_status: "pending",
         soft_lock_expires_at: softLockExpiresAt,
         referral_code: referralCode,
+        referral_link_verified: Boolean(referralCode),
+        booking_referral_policy: 2,
         source: "online",
         event_start_at: eventStartAt,
         cancellation_cutoff_at: cancellationCutoffAt,

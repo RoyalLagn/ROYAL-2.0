@@ -1,0 +1,10 @@
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+const root=new URL('../',import.meta.url);
+const version=JSON.parse(await readFile(new URL('node_modules/leaflet/package.json',root),'utf8')).version;
+if(version!=='1.9.4')throw new Error('Review map integration before changing the pinned Leaflet version.');
+const js=(await readFile(new URL('node_modules/leaflet/dist/leaflet.js',root),'utf8')).replace(/\/\/# sourceMappingURL=.*$/gm,'').replace(/<\/script/gi,'<\\/script');
+const css=await readFile(new URL('node_modules/leaflet/dist/leaflet.css',root),'utf8');
+await mkdir(new URL('assets/maps/',root),{recursive:true});
+await writeFile(new URL('assets/maps/leafletAssets.ts',root),'// Generated from Leaflet 1.9.4. Run node scripts/build-booking-map-assets.mjs.\n// BSD-2-Clause; see LEAFLET-LICENSE.txt. No remote JavaScript dependency.\nexport const LEAFLET_JS='+JSON.stringify(js)+';\nexport const LEAFLET_CSS='+JSON.stringify(css)+';\n');
+await writeFile(new URL('assets/maps/LEAFLET-LICENSE.txt',root),await readFile(new URL('node_modules/leaflet/LICENSE',root)));
+console.log('Bundled pinned Leaflet JavaScript/CSS and license.');

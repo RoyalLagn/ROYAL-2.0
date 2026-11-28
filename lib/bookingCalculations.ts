@@ -1,3 +1,4 @@
+import { isPerDayBookingPackage } from "../supabase/functions/_shared/bookingPriceRules";
 // lib/bookingCalculations.ts
 // Authoritative shared calculation logic for RoyalLagn Direct Bookings
 
@@ -53,18 +54,8 @@ export function calculateEventDays(startDateStr?: string | null, endDateStr?: st
 /**
  * Determines whether a package price is per-day or fixed per-event based on duration_label & price_type.
  */
-export function isPerDayPackage(pkg: SelectedPackageSummary): boolean {
-  const duration = (pkg.duration_label || "").toLowerCase();
-  const priceType = (pkg.price_type || "").toLowerCase();
-
-  if (duration.includes("day") || duration.includes("daily") || duration.includes("per day")) {
-    return true;
-  }
-  if (duration.includes("event") || duration.includes("fixed") || priceType === "fixed") {
-    return false;
-  }
-  // Default: if price_type is 'starting' or duration mentions hours/days
-  return true;
+export function isPerDayPackage(pkg: { duration_label?: string | null; price_type?: string | null }): boolean {
+  return isPerDayBookingPackage(pkg);
 }
 
 export interface CalculatedPackageSnapshot {

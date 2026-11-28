@@ -1,7 +1,8 @@
+import { setBookingReferralLink } from "@/services/bookingReferral";
 import { useEffect } from "react";
-import { Platform } from "react-native";
+import { Linking, Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useLocalSearchParams } from "expo-router";
+import { useGlobalSearchParams } from "expo-router";
 import { usePublicAuth } from "@/context/PublicAuthContext";
 import {
   ReferralCommissionService,
@@ -14,8 +15,16 @@ import {
  * If user is authenticated as a customer, links attribution to their account.
  */
 export default function ReferralAttributionTracker() {
-  const params = useLocalSearchParams<{ ref?: string; referral?: string }>();
+  const params = useGlobalSearchParams<{ ref?: string; referral?: string }>();
   const { profile } = usePublicAuth();
+
+  useEffect(() => {
+    // A new external direct entry must never reuse an earlier in-memory referral visit.
+    const subscription=Linking.addEventListener("url",({url})=>{
+      try {const parsed=new URL(url);setBookingReferralLink(parsed.searchParams.get("ref")||parsed.searchParams.get("referral")||"");}catch{setBookingReferralLink("");}
+    });
+    return()=>subscription.remove();
+  },[]);
 
   useEffect(() => {
     async function trackReferral() {
@@ -42,6 +51,7 @@ export default function ReferralAttributionTracker() {
       }
 
       if (!code) return;
+      setBookingReferralLink(code);
 
       const cleanCode = code.toUpperCase();
 

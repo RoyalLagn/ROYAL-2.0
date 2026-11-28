@@ -1,3 +1,6 @@
+import BookingLocationPicker from "@/components/booking/BookingLocationPicker";
+import {useBookingReferralLink,prepareBookingReferral,setBookingReferralLink} from "@/services/bookingReferral";
+import { isPerDayPackage, calculateEventDays } from "@/lib/bookingCalculations";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -145,9 +148,21 @@ export default function BookingCheckoutModal({
     tomorrow.setDate(tomorrow.getDate() + 14);
     return tomorrow.toISOString().slice(0, 10);
   });
-  const [totalDays, setTotalDays] = useState(initialTotalDays);
+  const [totalDays, setTotalDays] = useState(() => initialEndDate ? calculateEventDays(initialStartDate || initialDate || startDate, initialEndDate) : initialTotalDays);
+  useEffect(() => {
+    if (!visible) return;
+    const nextStart = initialStartDate || initialDate;
+    if (nextStart) setStartDate(nextStart);
+    setTotalDays(initialEndDate ? calculateEventDays(nextStart || startDate, initialEndDate) : initialTotalDays);
+    // Opening a new checkout resets its initial dates; calendar edits remain local afterward.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, initialStartDate, initialDate, initialEndDate, initialTotalDays]);
   const [specialNotes, setSpecialNotes] = useState("");
-  const [referralCode, setReferralCode] = useState("");
+  const referralCode=useBookingReferralLink();
+  const [locationPickerVisible,setLocationPickerVisible]=useState(false);
+  const [referralPreparing,setReferralPreparing]=useState(false);
+  const [referralFailure,setReferralFailure]=useState<string|null>(null);
+  const referralProof=useRef<{code:string;token:string;expiresAt:number}|null>(null);
   const [selectedAddOns, setSelectedAddOns] = useState<Record<string, BookingAddOn>>(initialAddOns || {});
   const [calendarModalVisible, setCalendarModalVisible] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -226,11 +241,10 @@ export default function BookingCheckoutModal({
   const fieldYCoords = useRef<Record<string, number>>({});
 
   const endDate = useMemo(() => {
-    if (initialEndDate) return initialEndDate;
     const d = new Date(startDate);
-    d.setDate(d.getDate() + Math.max(0, totalDays - 1));
+    d.setUTCDate(d.getUTCDate() + Math.max(0, totalDays - 1));
     return d.toISOString().slice(0, 10);
-  }, [startDate, totalDays, initialEndDate]);
+  }, [startDate, totalDays]);
 
   const palette = useMemo(() => ({
     background: dark ? "#0F1623" : "#FFFFFF",
@@ -257,41 +271,21 @@ export default function BookingCheckoutModal({
     }
   }, [user, profile]);
 
-  const [isReferralLocked, setIsReferralLocked] = useState(false);
-
-  // Check persisted attribution first (source of truth), then stored referral code
-  useEffect(() => {
-    let isMounted = true;
-    async function loadAttribution() {
-      if (user?.id) {
-        try {
-          const { data: attr } = await supabase
-            .from("referral_attributions")
-            .select("referral_code")
-            .eq("referred_customer_id", user.id)
-            .maybeSingle();
-          if (attr?.referral_code && isMounted) {
-            setReferralCode(attr.referral_code);
-            setIsReferralLocked(true);
-            return;
-          }
-        } catch {
-          // ignore
-        }
-      }
-
-      try {
-        const stored = await AsyncStorage.getItem("royallagn_referral_code");
-        if (stored && isMounted && !referralCode) {
-          setReferralCode(stored);
-        }
-      } catch {}
-    }
-    void loadAttribution();
-    return () => {
-      isMounted = false;
-    };
-  }, [user?.id]);
+  const isReferralLocked=Boolean(referralCode);
+  const verifyReferralLink=useCallback(async()=>{
+    if(!referralCode || !user?.id){referralProof.current=null;return null;}
+    setReferralPreparing(true);setReferralFailure(null);
+    try{const proof=await prepareBookingReferral(referralCode,vendorId);referralProof.current=proof;return proof;}
+    catch(cause){const message=cause instanceof Error?cause.message:"Unable to verify referral link.";setReferralFailure(message);throw cause;}
+    finally{setReferralPreparing(false);}
+  },[referralCode,user?.id,vendorId]);
+  useEffect(()=>{
+    let active=true;referralProof.current=null;setReferralFailure(null);
+    if(!visible||!referralCode||!user?.id){setReferralPreparing(false);return;}
+    setReferralPreparing(true);
+    prepareBookingReferral(referralCode,vendorId).then(proof=>{if(active)referralProof.current=proof;}).catch(cause=>{if(active)setReferralFailure(cause instanceof Error?cause.message:"Unable to verify referral link.");}).finally(()=>{if(active)setReferralPreparing(false);});
+    return()=>{active=false;};
+  },[visible,referralCode,user?.id,vendorId]);
 
   // Update initial addons if changed
   useEffect(() => {
@@ -304,9 +298,7 @@ export default function BookingCheckoutModal({
   const packageItemBreakdown = useMemo(() => {
     return packagesList.map((pkg, idx) => {
       const unitPrice = Number(pkg.discounted_price ?? pkg.price ?? 0);
-      const duration = (pkg.duration_label || "").toLowerCase();
-      const priceType = (pkg.price_type || "").toLowerCase();
-      const isPerDay = duration.includes("day") || duration.includes("daily") || priceType === "starting" || !priceType;
+      const isPerDay = isPerDayPackage(pkg);
       const daysApplied = isPerDay ? Math.max(1, totalDays) : 1;
       const subtotal = Math.round(unitPrice * daysApplied);
       return {
@@ -543,6 +535,7 @@ export default function BookingCheckoutModal({
       onClose();
 
       // Navigate to My Bookings and target exact booking card
+      setBookingReferralLink("");
       router.replace({
         pathname: "/(tabs)/bookings",
         params: {
@@ -578,7 +571,7 @@ export default function BookingCheckoutModal({
   };
 
   const handlePayAdvance = async () => {
-    if (isSubmittingRef.current || submitting || isVerifyingPayment || !recoveryLoaded) return;
+    if (isSubmittingRef.current || submitting || isVerifyingPayment || referralPreparing || !recoveryLoaded) return;
     if (pendingVerificationRef.current) { await executePaymentVerification(pendingVerificationRef.current); return; }
 
     if (!user) {
@@ -614,6 +607,8 @@ export default function BookingCheckoutModal({
       const cleanWa = waRes.cleaned;
       const eventStartAt = buildEventStartTimestamp(startDate, eventStartTime);
 
+      let proof=referralProof.current;
+      if(referralCode && (!proof || proof.code!==referralCode || proof.expiresAt<=Date.now()+30_000))proof=await verifyReferralLink();
       // 1. Create booking order and obtain Razorpay Order ID from server (or zero fee direct booking)
       const orderRes = await VendorBookingService.createBookingOrder({
         vendorId,
@@ -626,6 +621,7 @@ export default function BookingCheckoutModal({
         eventType,
         specialNotes: specialNotes.trim() || null,
         referralCode: referralCode.trim() || null,
+        referralToken: referralCode ? proof?.token || null : null,
         selectedPackageIds: packagesList.map((p) => p.id),
         addOns: addOnsList,
         eventStartAt,
@@ -637,6 +633,7 @@ export default function BookingCheckoutModal({
 
       if (orderRes.alreadyProcessed) {
         onClose();
+        setBookingReferralLink("");
         router.replace({pathname:"/(tabs)/bookings",params:{bookingRecordId:orderRes.bookingRecordId,bookingId:orderRes.bookingId,ticketId:orderRes.ticketId}});
         return;
       }
@@ -653,6 +650,7 @@ export default function BookingCheckoutModal({
         }
 
         onClose();
+        setBookingReferralLink("");
         router.replace({
           pathname: "/(tabs)/bookings",
           params: {
@@ -817,7 +815,7 @@ export default function BookingCheckoutModal({
                 </View>
                 <Text style={[styles.packageItemPrice, { color: palette.text }]}>
                   {money(Number(pkg.discounted_price ?? pkg.price ?? 0))}
-                  {totalDays > 1 ? ` × ${totalDays}d` : ""}
+                  {isPerDayPackage(pkg) && totalDays > 1 ? ` × ${totalDays}d` : ""}
                 </Text>
               </View>
             ))}
@@ -1194,7 +1192,9 @@ export default function BookingCheckoutModal({
                   Service Location — Google Maps *
                 </Text>
               </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Select service location on map" onPress={()=>setLocationPickerVisible(true)} style={{alignSelf:"flex-start",paddingVertical:12,paddingHorizontal:14,minHeight:44,borderRadius:10,borderWidth:1,borderColor:PINK}}><Text style={{color:PINK,fontWeight:"700"}}>Select Location</Text></Pressable>
               <TextInput
+                accessibilityLabel="Service location Google Maps URL"
                 ref={mapUrlInputRef}
                 value={serviceMapUrl}
                 onChangeText={(val) => {
@@ -1312,21 +1312,14 @@ export default function BookingCheckoutModal({
               style={styles.fieldGroup}
             >
               <Text style={[styles.inputLabel, { color: fieldErrors.referralCode ? "#DC2626" : palette.muted }]}>
-                {isReferralLocked ? "Referral Attribution (Locked to Inviter)" : "Referral Code (Optional)"}
+                {isReferralLocked ? "Referral Link Code (Locked)" : "Referral Code (Not Applicable)"}
               </Text>
               <TextInput
                 ref={referralInputRef}
                 value={referralCode}
-                onChangeText={
-                  isReferralLocked
-                    ? undefined
-                    : (val) => {
-                        setReferralCode(val);
-                        validateFieldOnChange("referralCode", val);
-                      }
-                }
-                editable={!isReferralLocked}
-                placeholder="e.g. RLROYAL500"
+                accessibilityLabel="Booking referral code"
+                editable={false}
+                placeholder={referralCode ? "" : "No referral link for this booking"}
                 placeholderTextColor={palette.muted}
                 autoCapitalize="characters"
                 style={[
@@ -1346,9 +1339,11 @@ export default function BookingCheckoutModal({
                 </View>
               ) : isReferralLocked ? (
                 <Text style={{ fontSize: 11, color: "#059669", marginTop: 4 }}>
-                  ✓ Persisted first-touch referral linked to your account.
+                  This link code is locked for this booking.
                 </Text>
-              ) : null}
+              ) : <Text style={{fontSize:12,color:palette.muted}}>Direct booking: no referral code or referral commission applies.</Text>}
+              {referralPreparing?<Text style={{color:palette.muted}}>Verifying referral link…</Text>:null}
+              {referralFailure?<View><Text style={{color:"#DC2626"}}>{referralFailure}</Text><Pressable accessibilityRole="button" onPress={()=>void verifyReferralLink().catch(()=>{})}><Text style={{color:PINK,paddingVertical:12}}>Retry referral verification</Text></Pressable></View>:null}
             </View>
 
             {/* Contact Unlock Policy Box */}
@@ -1421,7 +1416,7 @@ export default function BookingCheckoutModal({
                 void handlePayAdvance();
               }
             }}
-            disabled={submitting || isVerifyingPayment}
+            disabled={submitting || isVerifyingPayment || referralPreparing}
             style={[
               styles.payBtn,
               !desktop && styles.payBtnMobile,
@@ -1458,6 +1453,7 @@ export default function BookingCheckoutModal({
       </AnimatedBottomSheet>
 
       {/* Booking Calendar Modal for Date Selection */}
+      <BookingLocationPicker visible={locationPickerVisible} onClose={()=>setLocationPickerVisible(false)} onSelect={url=>{setServiceMapUrl(url);setLocationPickerVisible(false);setFieldErrors(current=>({...current,serviceMapUrl:undefined}));}} />
       <BookingCalendarModal
         visible={calendarModalVisible}
         vendorId={vendorId}
