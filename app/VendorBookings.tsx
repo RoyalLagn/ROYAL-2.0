@@ -555,7 +555,7 @@ export default function VendorBookings() {
                 </View>
                 <View style={[styles.finTile, styles.finTileAdvance]}>
                   <Text style={styles.finLabelAdv}>
-                    {item.booking_fee_amount != null ? "BOOKING FEE" : "30% ADVANCE"}
+                    {item.booking_fee_amount != null ? "BOOKING FEE" : "RECORDED PAYMENT"}
                   </Text>
                   <Text style={styles.finAmountAdv}>
                     {money(item.booking_fee_amount ?? item.advance_amount)}
@@ -563,7 +563,7 @@ export default function VendorBookings() {
                 </View>
                 <View style={[styles.finTile, styles.finTileDue]}>
                   <Text style={styles.finLabelDue}>
-                    {item.booking_fee_amount != null ? "DIRECT TO VENDOR" : "70% DUE AT SITE"}
+                    {item.booking_fee_amount != null ? "DIRECT TO VENDOR" : "REMAINING BALANCE"}
                   </Text>
                   <Text style={styles.finAmountDue}>
                     {money(item.booking_fee_amount != null ? (item.total_amount - (item.booking_fee_amount || 0)) : item.due_amount)}
@@ -737,7 +737,7 @@ export default function VendorBookings() {
             </Text>
             <View style={{ backgroundColor: "#FEF3C7", padding: 10, borderRadius: 10, borderLeftWidth: 3, borderLeftColor: "#D97706" }}>
               <Text style={{ fontSize: 12, color: "#92400E", fontWeight: "600", lineHeight: 16 }}>
-                Customer Notice: The 30% advance ({money(rejectingBooking?.advance_amount)}) will be refunded to the customer within 72 hours.
+                Customer Notice: The collected booking fee ({money(rejectingBooking?.advance_amount)}) will be refunded to the customer within 72 hours.
               </Text>
             </View>
 

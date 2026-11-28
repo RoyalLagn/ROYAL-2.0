@@ -54,7 +54,7 @@ import {
 import AddOfflineBookingModal from "@/components/vendor/AddOfflineBookingModal";
 
 type ChannelFilter = "online" | "offline" | "total";
-type PortionFilter = "advance_30" | "booking_70" | "all";
+type PortionFilter = "recorded_payment" | "remaining_balance" | "all";
 
 const formatMoney = (val?: number | null) => `₹${Number(val || 0).toLocaleString("en-IN")}`;
 
@@ -78,7 +78,7 @@ export default function VendorPaymentHistory() {
 
   // Card Selection & Portion Toggle Tabs
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>("online");
-  const [portionFilter, setPortionFilter] = useState<PortionFilter>("advance_30");
+  const [portionFilter, setPortionFilter] = useState<PortionFilter>("recorded_payment");
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedTxnId, setExpandedTxnId] = useState<string | null>(null);
 
@@ -146,14 +146,14 @@ export default function VendorPaymentHistory() {
     return summary.totalBookingAmount;
   }, [channelFilter, summary]);
 
-  // Filtered transactions by portion (advance_30 vs booking_70 vs all) and search query
+  // Filtered transactions by portion (recorded_payment vs remaining_balance vs all) and search query
   const filteredTransactions = useMemo(() => {
     return channelTransactions.filter((t) => {
       // 1. Portion Filter
       const isBooking = (t.totalBookingAmount && t.totalBookingAmount > 0) || t.dueAmount !== undefined;
-      if (portionFilter === "advance_30") {
+      if (portionFilter === "recorded_payment") {
         if (t.type !== "royallagn_advance" && t.type !== "admin_advance" && t.type !== "offline_booking") return false;
-      } else if (portionFilter === "booking_70") {
+      } else if (portionFilter === "remaining_balance") {
         if (!isBooking) return false;
       }
 
@@ -348,16 +348,16 @@ export default function VendorPaymentHistory() {
               </Text>
             </View>
 
-            {/* Split breakdown: Advanced amount 30% & Booking amount 70% */}
+            {/* Split breakdown: Recorded payment / booking fee & Remaining customer balance */}
             <View style={[styles.kpiBreakdownPod, { backgroundColor: uiTheme.surfaceSoft, borderColor: uiTheme.cardBorder }]}>
               <Pressable
                 onPress={() => {
                   setChannelFilter("online");
-                  setPortionFilter("advance_30");
+                  setPortionFilter("recorded_payment");
                 }}
                 style={[
                   styles.kpiBreakdownCol,
-                  channelFilter === "online" && portionFilter === "advance_30" && {
+                  channelFilter === "online" && portionFilter === "recorded_payment" && {
                     backgroundColor: isDark ? "#064E3B40" : "#ECFDF5",
                     borderRadius: 8,
                     padding: 4,
@@ -365,7 +365,7 @@ export default function VendorPaymentHistory() {
                 ]}
               >
                 <Text style={[styles.kpiBreakdownTitle, { color: uiTheme.textSecondary }]}>
-                  Advanced amount 30%
+                  Recorded payment / booking fee
                 </Text>
                 <Text style={[styles.kpiBreakdownAmount, { color: uiTheme.emerald }]}>
                   {formatMoney(summary.onlineAdvance)}
@@ -375,11 +375,11 @@ export default function VendorPaymentHistory() {
               <Pressable
                 onPress={() => {
                   setChannelFilter("online");
-                  setPortionFilter("booking_70");
+                  setPortionFilter("remaining_balance");
                 }}
                 style={[
                   styles.kpiBreakdownCol,
-                  channelFilter === "online" && portionFilter === "booking_70" && {
+                  channelFilter === "online" && portionFilter === "remaining_balance" && {
                     backgroundColor: isDark ? "#451A0340" : "#FFFBEB",
                     borderRadius: 8,
                     padding: 4,
@@ -387,7 +387,7 @@ export default function VendorPaymentHistory() {
                 ]}
               >
                 <Text style={[styles.kpiBreakdownTitle, { color: uiTheme.textSecondary }]}>
-                  Booking amount 70%
+                  Remaining customer balance
                 </Text>
                 <Text style={[styles.kpiBreakdownAmount, { color: uiTheme.gold }]}>
                   {formatMoney(summary.onlineBookingAmount)}
@@ -442,16 +442,16 @@ export default function VendorPaymentHistory() {
               </Text>
             </View>
 
-            {/* Split breakdown: Advanced amount 30% & Booking amount 70% */}
+            {/* Split breakdown: Recorded payment / booking fee & Remaining customer balance */}
             <View style={[styles.kpiBreakdownPod, { backgroundColor: uiTheme.surfaceSoft, borderColor: uiTheme.cardBorder }]}>
               <Pressable
                 onPress={() => {
                   setChannelFilter("offline");
-                  setPortionFilter("advance_30");
+                  setPortionFilter("recorded_payment");
                 }}
                 style={[
                   styles.kpiBreakdownCol,
-                  channelFilter === "offline" && portionFilter === "advance_30" && {
+                  channelFilter === "offline" && portionFilter === "recorded_payment" && {
                     backgroundColor: isDark ? "#134E4A40" : "#F0FDFA",
                     borderRadius: 8,
                     padding: 4,
@@ -459,7 +459,7 @@ export default function VendorPaymentHistory() {
                 ]}
               >
                 <Text style={[styles.kpiBreakdownTitle, { color: uiTheme.textSecondary }]}>
-                  Advanced amount 30%
+                  Recorded payment / booking fee
                 </Text>
                 <Text style={[styles.kpiBreakdownAmount, { color: uiTheme.teal }]}>
                   {formatMoney(summary.offlineAdvance)}
@@ -469,11 +469,11 @@ export default function VendorPaymentHistory() {
               <Pressable
                 onPress={() => {
                   setChannelFilter("offline");
-                  setPortionFilter("booking_70");
+                  setPortionFilter("remaining_balance");
                 }}
                 style={[
                   styles.kpiBreakdownCol,
-                  channelFilter === "offline" && portionFilter === "booking_70" && {
+                  channelFilter === "offline" && portionFilter === "remaining_balance" && {
                     backgroundColor: isDark ? "#451A0340" : "#FFFBEB",
                     borderRadius: 8,
                     padding: 4,
@@ -481,7 +481,7 @@ export default function VendorPaymentHistory() {
                 ]}
               >
                 <Text style={[styles.kpiBreakdownTitle, { color: uiTheme.textSecondary }]}>
-                  Booking amount 70%
+                  Remaining customer balance
                 </Text>
                 <Text style={[styles.kpiBreakdownAmount, { color: uiTheme.gold }]}>
                   {formatMoney(summary.offlineBookingAmount)}
@@ -566,25 +566,25 @@ export default function VendorPaymentHistory() {
             {/* Footer summary */}
             <View style={styles.kpiFooterNote}>
               <Text style={[styles.kpiFooterText, { color: uiTheme.textSecondary }]}>
-                Adv (30%): <Text style={{ color: uiTheme.textPrimary, fontWeight: "700" }}>{formatMoney(summary.totalAdvanceAmount)}</Text> · Booking (70%): <Text style={{ color: uiTheme.textPrimary, fontWeight: "700" }}>{formatMoney(summary.totalBookingAmount)}</Text>
+                Recorded payment: <Text style={{ color: uiTheme.textPrimary, fontWeight: "700" }}>{formatMoney(summary.totalAdvanceAmount)}</Text> · Remaining balance: <Text style={{ color: uiTheme.textPrimary, fontWeight: "700" }}>{formatMoney(summary.totalBookingAmount)}</Text>
               </Text>
             </View>
           </Pressable>
         </View>
 
-        {/* Category Header & Toggle Tabs for Advanced 30% vs Bookings 70% */}
+        {/* Category Header & Toggle Tabs for Recorded payments vs Remaining balances */}
         <View style={styles.toggleBarSection}>
           <View style={styles.toggleBarRow}>
             {/* The 2 Toggle Tabs */}
             <View style={[styles.toggleContainer, !tablet && styles.toggleContainerMobile, { backgroundColor: uiTheme.cardBg, borderColor: uiTheme.cardBorder }]}>
-              {/* Tab 1: Advanced 30% */}
+              {/* Tab 1: Recorded payments */}
               <Pressable
                 accessibilityRole="button"
-                onPress={() => setPortionFilter("advance_30")}
+                onPress={() => setPortionFilter("recorded_payment")}
                 style={[
                   styles.toggleTab,
                   !tablet && styles.toggleTabMobile,
-                  portionFilter === "advance_30" && [
+                  portionFilter === "recorded_payment" && [
                     styles.toggleTabActive,
                     {
                       backgroundColor: isDark ? "#064E3B" : "#ECFDF5",
@@ -595,26 +595,26 @@ export default function VendorPaymentHistory() {
               >
                 <ShieldCheck
                   size={16}
-                  color={portionFilter === "advance_30" ? (isDark ? "#34D399" : "#059669") : uiTheme.textSecondary}
+                  color={portionFilter === "recorded_payment" ? (isDark ? "#34D399" : "#059669") : uiTheme.textSecondary}
                 />
                 <Text
                   style={[
                     styles.toggleTabText,
                     {
-                      color: portionFilter === "advance_30"
+                      color: portionFilter === "recorded_payment"
                         ? (isDark ? "#34D399" : "#059669")
                         : uiTheme.textSecondary,
-                      fontWeight: portionFilter === "advance_30" ? "800" : "600",
+                      fontWeight: portionFilter === "recorded_payment" ? "800" : "600",
                     },
                   ]}
                 >
-                  Advanced 30%
+                  Recorded payments
                 </Text>
                 <View
                   style={[
                     styles.toggleBadge,
                     {
-                      backgroundColor: portionFilter === "advance_30"
+                      backgroundColor: portionFilter === "recorded_payment"
                         ? (isDark ? "#047857" : "#059669")
                         : (isDark ? "#1F2A3D" : "#F3F4F6"),
                     },
@@ -623,7 +623,7 @@ export default function VendorPaymentHistory() {
                   <Text
                     style={[
                       styles.toggleBadgeText,
-                      { color: portionFilter === "advance_30" ? "#FFFFFF" : uiTheme.textSecondary },
+                      { color: portionFilter === "recorded_payment" ? "#FFFFFF" : uiTheme.textSecondary },
                     ]}
                   >
                     {formatMoney(activeAdvanceTotal)}
@@ -631,14 +631,14 @@ export default function VendorPaymentHistory() {
                 </View>
               </Pressable>
 
-              {/* Tab 2: Bookings 70% */}
+              {/* Tab 2: Remaining balances */}
               <Pressable
                 accessibilityRole="button"
-                onPress={() => setPortionFilter("booking_70")}
+                onPress={() => setPortionFilter("remaining_balance")}
                 style={[
                   styles.toggleTab,
                   !tablet && styles.toggleTabMobile,
-                  portionFilter === "booking_70" && [
+                  portionFilter === "remaining_balance" && [
                     styles.toggleTabActive,
                     {
                       backgroundColor: isDark ? "#451A03" : "#FFFBEB",
@@ -649,26 +649,26 @@ export default function VendorPaymentHistory() {
               >
                 <Clock
                   size={16}
-                  color={portionFilter === "booking_70" ? (isDark ? "#FBBF24" : "#D97706") : uiTheme.textSecondary}
+                  color={portionFilter === "remaining_balance" ? (isDark ? "#FBBF24" : "#D97706") : uiTheme.textSecondary}
                 />
                 <Text
                   style={[
                     styles.toggleTabText,
                     {
-                      color: portionFilter === "booking_70"
+                      color: portionFilter === "remaining_balance"
                         ? (isDark ? "#FBBF24" : "#D97706")
                         : uiTheme.textSecondary,
-                      fontWeight: portionFilter === "booking_70" ? "800" : "600",
+                      fontWeight: portionFilter === "remaining_balance" ? "800" : "600",
                     },
                   ]}
                 >
-                  Bookings 70%
+                  Remaining balances
                 </Text>
                 <View
                   style={[
                     styles.toggleBadge,
                     {
-                      backgroundColor: portionFilter === "booking_70"
+                      backgroundColor: portionFilter === "remaining_balance"
                         ? (isDark ? "#B45309" : "#D97706")
                         : (isDark ? "#1F2A3D" : "#F3F4F6"),
                     },
@@ -677,7 +677,7 @@ export default function VendorPaymentHistory() {
                   <Text
                     style={[
                       styles.toggleBadgeText,
-                      { color: portionFilter === "booking_70" ? "#FFFFFF" : uiTheme.textSecondary },
+                      { color: portionFilter === "remaining_balance" ? "#FFFFFF" : uiTheme.textSecondary },
                     ]}
                   >
                     {formatMoney(activeBookingTotal)}
@@ -746,7 +746,7 @@ export default function VendorPaymentHistory() {
               </Text>
               {" · "}
               <Text style={{ color: uiTheme.textPrimary, fontWeight: "600" }}>
-                {portionFilter === "advance_30" ? "Advanced amount (30%)" : portionFilter === "booking_70" ? "Booking amount (70%)" : "All transactions"}
+                {portionFilter === "recorded_payment" ? "Recorded payment / booking fee" : portionFilter === "remaining_balance" ? "Remaining customer balance" : "All transactions"}
               </Text>
             </Text>
           </View>
@@ -776,10 +776,10 @@ export default function VendorPaymentHistory() {
                 ? `No matching records found for "${searchQuery}". Try modifying your search query.`
                 : channelFilter === "offline"
                 ? "No offline CRM bookings recorded yet. Record your walk-in and direct customer bookings to begin tracking advance payouts and due balances."
-                : portionFilter === "advance_30"
-                ? "No 30% advance transactions recorded for this category."
-                : portionFilter === "booking_70"
-                ? "No 70% booking balances recorded for this category."
+                : portionFilter === "recorded_payment"
+                ? "No recorded payment transactions recorded for this category."
+                : portionFilter === "remaining_balance"
+                ? "No remaining booking balances recorded for this category."
                 : "No transactions found in this category."}
             </Text>
             {channelFilter === "offline" ? (
@@ -808,8 +808,8 @@ export default function VendorPaymentHistory() {
               const typeBadge = getTxnBadgeInfo(item.type);
               const statusStyle = getStatusBadgeStyle(item.status);
 
-              const isBooking70 = portionFilter === "booking_70";
-              const isAdvance30 = portionFilter === "advance_30";
+              const isBooking70 = portionFilter === "remaining_balance";
+              const isAdvance30 = portionFilter === "recorded_payment";
 
               // Amount to show depending on the active tab
               const displayAmount = isBooking70 && item.dueAmount !== undefined
@@ -823,12 +823,12 @@ export default function VendorPaymentHistory() {
               let customBadgeText = typeBadge.text;
 
               if (isBooking70) {
-                customBadgeLabel = isOffline ? "Offline Booking (70%)" : "RoyalLagn Booking (70%)";
+                customBadgeLabel = isOffline ? "Offline Remaining balance" : "RoyalLagn Remaining balance";
                 customBadgeBg = isDark ? "#451A03" : "#FFFBEB";
                 customBadgeBorder = isDark ? "#78350F" : "#FDE68A";
                 customBadgeText = uiTheme.gold;
               } else if (isAdvance30) {
-                customBadgeLabel = isOffline ? "Offline Advance (30%)" : "RoyalLagn Advance (30%)";
+                customBadgeLabel = isOffline ? "Offline received payment" : "Platform booking fee";
                 customBadgeBg = isDark ? "#064E3B" : "#ECFDF5";
                 customBadgeBorder = isDark ? "#047857" : "#A7F3D0";
                 customBadgeText = uiTheme.emerald;
@@ -942,13 +942,13 @@ export default function VendorPaymentHistory() {
                           {isBooking70 ? (
                             <View style={[styles.dueBadge, { backgroundColor: isDark ? "#064E3B" : "#ECFDF5", borderColor: "#A7F3D0" }]}>
                               <Text style={[styles.dueBadgeText, { color: uiTheme.emerald }]}>
-                                30% Adv: {formatMoney(item.amount)}
+                                Recorded payment: {formatMoney(item.amount)}
                               </Text>
                             </View>
                           ) : item.dueAmount !== undefined && item.dueAmount > 0 ? (
                             <View style={[styles.dueBadge, { backgroundColor: isDark ? "#451A03" : "#FFFBEB", borderColor: "#FDE68A" }]}>
                               <Text style={[styles.dueBadgeText, { color: uiTheme.gold }]}>
-                                70% Due: {formatMoney(item.dueAmount)}
+                                Remaining balance: {formatMoney(item.dueAmount)}
                               </Text>
                             </View>
                           ) : (
@@ -1008,13 +1008,13 @@ export default function VendorPaymentHistory() {
                         ) : null}
 
                         <View style={styles.expandItem}>
-                          <Text style={[styles.expandLabel, { color: uiTheme.textSecondary }]}>30% Advance Portion:</Text>
+                          <Text style={[styles.expandLabel, { color: uiTheme.textSecondary }]}>Recorded payment / fee:</Text>
                           <Text style={[styles.expandVal, { color: uiTheme.emerald }]}>{formatMoney(item.amount)}</Text>
                         </View>
 
                         {item.dueAmount !== undefined ? (
                           <View style={styles.expandItem}>
-                            <Text style={[styles.expandLabel, { color: uiTheme.textSecondary }]}>70% Booking Balance:</Text>
+                            <Text style={[styles.expandLabel, { color: uiTheme.textSecondary }]}>Remaining customer balance:</Text>
                             <Text style={[styles.expandVal, { color: uiTheme.gold }]}>{formatMoney(item.dueAmount)}</Text>
                           </View>
                         ) : null}

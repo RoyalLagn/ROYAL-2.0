@@ -1370,7 +1370,7 @@ export default function AdminReferrals() {
                     <ReceiptText size={36} color={adminPalette.textMuted} />
                     <Text style={styles.emptyTitle}>No commission entries found</Text>
                     <Text style={styles.emptySubtitle}>
-                      Commissions are recorded automatically when direct bookings complete their 30% advance.
+                      Commissions are recorded automatically when direct bookings complete their platform booking-fee payment.
                     </Text>
                   </View>
                 ) : (
@@ -1454,7 +1454,7 @@ export default function AdminReferrals() {
                             </View>
 
                             <View style={styles.finCell}>
-                              <Text style={styles.finCellLabel}>30% Advance Paid</Text>
+                              <Text style={styles.finCellLabel}>Platform Booking Fee</Text>
                               <Text style={styles.finCellVal}>{money(c.advancePaid)}</Text>
                             </View>
 

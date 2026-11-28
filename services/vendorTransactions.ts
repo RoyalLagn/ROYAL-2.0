@@ -1,3 +1,4 @@
+import { collectedBookingFee, hasCollectedBookingPayment } from "@/lib/adminBookingMetrics";
 import { supabase } from "@/services/supabase";
 import { SubscriptionAccessService } from "@/subscriptions/services/SubscriptionAccessService";
 import { VendorBookingService, type VendorBooking } from "@/services/vendorBookings";
@@ -46,13 +47,13 @@ export interface FinanceSummary {
 
   // Online earnings breakdown (Card 1: Online Earning)
   onlineTotal: number;
-  onlineAdvance: number;       // Advanced amount 30%
-  onlineBookingAmount: number; // Booking amount 70%
+  onlineAdvance: number;       // Recorded platform fee or offline received amount
+  onlineBookingAmount: number; // Recorded remaining customer balance
 
   // Offline earnings breakdown (Card 2: Offline Earning)
   offlineTotal: number;
-  offlineAdvance: number;       // Advanced amount 30%
-  offlineBookingAmount: number; // Booking amount 70%
+  offlineAdvance: number;       // Recorded platform fee or offline received amount
+  offlineBookingAmount: number; // Recorded remaining customer balance
 
   // Combined totals (Card 3: Total Earning)
   totalEarnings: number;
@@ -236,30 +237,28 @@ export const VendorTransactionsService = {
             rawItem: b,
           });
         } else if (b.advance_amount > 0 || total > 0) {
-          // 3. Online Booking Advance (RoyalLagn Escrow / Disbursed)
-          const isConfirmed = ["ACCEPTED", "accepted", "confirmed", "completed"].includes(b.booking_status);
+          // The customer pays the platform booking fee, not a vendor advance.
+          const collected = collectedBookingFee(b);
           const isCancelled = /cancel|reject/i.test(b.booking_status);
-          const status: TransactionStatus = b.payment_status === "refunded" ? "refunded" : isCancelled ? "pending" : isConfirmed ? "completed" : "pending";
+          const status: TransactionStatus = b.payment_status === "refunded" ? "refunded" : isCancelled ? "failed" : hasCollectedBookingPayment(b) ? "completed" : "pending";
           const statusLabel = isCancelled
             ? (b.payment_status === "refunded" ? "Refunded to Customer" : "Cancelled · Check Refund Status")
-            : isConfirmed
-            ? "Booking Fee Received by RoyalLagn"
-            : "Booking Fee Received · Awaiting Confirmation";
+            : hasCollectedBookingPayment(b) ? "Booking Fee Received by RoyalLagn" : "Platform Booking Fee Pending";
 
           transactions.push({
             id: `bkg_on_${b.id}`,
             type: "royallagn_advance",
             direction: "inflow",
-            title: `RoyalLagn Advance: ${b.customer_name}`,
+            title: `Platform booking fee: ${b.customer_name}`,
             subtitle: `${b.event_type} (${formatDisplayDate(b.event_date)}) · Ticket #${b.ticket_id}`,
-            amount: advance,
+            amount: collected,
             totalBookingAmount: total,
-            advanceAmount: advance,
+            advanceAmount: collected,
             dueAmount: due,
             currency: "INR",
             status,
             statusLabel,
-            paymentMethod: "RoyalLagn Escrow Transfer",
+            paymentMethod: "Customer payment to RoyalLagn",
             referenceNumber: b.razorpay_payment_id || b.ticket_id,
             counterparty: "RoyalLagn Platform",
             eventDate: b.event_date,
@@ -306,7 +305,7 @@ export const VendorTransactionsService = {
         }
         if (!isCancelled) {
           const tot = txn.totalBookingAmount || ((txn.advanceAmount || txn.amount || 0) + (txn.dueAmount || 0));
-          const adv = txn.advanceAmount !== undefined ? txn.advanceAmount : (txn.amount || Math.round(tot * 0.3));
+          const adv = txn.advanceAmount !== undefined ? txn.advanceAmount : (txn.amount ?? 0);
           const due = txn.dueAmount !== undefined ? txn.dueAmount : Math.max(0, tot - adv);
           onlineTotal += tot;
           onlineAdvance += adv;
@@ -317,7 +316,7 @@ export const VendorTransactionsService = {
       if (isOfflineBkg) {
         if (!isCancelled) {
           const tot = txn.totalBookingAmount || ((txn.advanceAmount || txn.amount || 0) + (txn.dueAmount || 0));
-          const adv = txn.advanceAmount !== undefined ? txn.advanceAmount : (txn.amount || Math.round(tot * 0.3));
+          const adv = txn.advanceAmount !== undefined ? txn.advanceAmount : (txn.amount ?? 0);
           const due = txn.dueAmount !== undefined ? txn.dueAmount : Math.max(0, tot - adv);
           offlineTotal += tot;
           offlineAdvance += adv;
@@ -325,7 +324,7 @@ export const VendorTransactionsService = {
         }
       }
 
-      if (txn.direction === "inflow") {
+      if (txn.direction === "inflow" && !isOnlineBkg) {
         if (txn.status === "completed") {
           totalInflow += txn.amount;
         }

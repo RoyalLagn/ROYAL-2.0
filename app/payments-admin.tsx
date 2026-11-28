@@ -228,7 +228,7 @@ export default function PaymentsAdmin() {
       <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: contentPadding, paddingBottom: isPhone ? 110 : 32 }]} showsVerticalScrollIndicator={false}>
         <AdminPageHeader
           title="Payments & Refunds"
-          subtitle="Manage vendor subscriptions and customer booking advances & 72h refunds"
+          subtitle="Manage vendor subscriptions and customer booking fees & 72h refunds"
           action={
             <Pressable accessibilityLabel="Refresh payments" onPress={() => void refreshAll()} style={styles.headerButton}>
               <RefreshCw size={19} color={pink} />
@@ -680,7 +680,7 @@ export default function PaymentsAdmin() {
                         <Text style={styles.finCellValAdv}>{money(collectedBookingFee(b))}</Text>
                       </View>
                       <View style={styles.finCell}>
-                        <Text style={styles.finCellLabel}>70% DUE AT SITE</Text>
+                        <Text style={styles.finCellLabel}>BALANCE TO VENDOR</Text>
                         <Text style={styles.finCellVal}>{money(b.due_amount)}</Text>
                       </View>
                     </View>

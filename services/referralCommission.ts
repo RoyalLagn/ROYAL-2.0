@@ -16,7 +16,7 @@ export type OfficialCommissionSlab = {
 
 /**
  * OFFICIAL FIXED SLAB COMMISSION TABLE (MANDATORY & FINAL)
- * Strictly calculated on TOTAL BOOKING VALUE (Never on the 30% advance)
+ * Strictly calculated on TOTAL BOOKING VALUE (Never on a percentage advance)
  */
 export const OFFICIAL_COMMISSION_SLABS: OfficialCommissionSlab[] = [
   { min: 0, max: 2998, referrerReward: 0, royallagnCommission: 0, totalCommission: 0, label: "0 – 2,998" },
@@ -301,7 +301,7 @@ export const ReferralCommissionService = {
   },
 
   /**
-   * Records a pending referral commission for a direct booking with verified 30% advance.
+   * Records a pending referral commission for a direct booking with verified booking-fee payment.
    * Calculated strictly on TOTAL BOOKING VALUE.
    */
   async recordPendingBookingCommission(

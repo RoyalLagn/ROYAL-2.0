@@ -455,11 +455,11 @@ export default function VendorLedgerModal({
                       <Text style={[styles.financeCellVal, { color: palette.text }]}>{money(entry.total_amount)}</Text>
                     </View>
                     <View style={styles.financeCell}>
-                      <Text style={[styles.financeCellLabel, { color: GREEN }]}>30% PAID</Text>
+                      <Text style={[styles.financeCellLabel, { color: GREEN }]}>RECORDED PAYMENT</Text>
                       <Text style={[styles.financeCellVal, { color: GREEN }]}>{money(entry.advance_amount)}</Text>
                     </View>
                     <View style={styles.financeCell}>
-                      <Text style={[styles.financeCellLabel, { color: GOLD }]}>70% DUE</Text>
+                      <Text style={[styles.financeCellLabel, { color: GOLD }]}>REMAINING BALANCE</Text>
                       <Text style={[styles.financeCellVal, { color: GOLD }]}>{money(entry.due_amount)}</Text>
                     </View>
                   </View>

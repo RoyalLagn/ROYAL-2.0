@@ -373,9 +373,6 @@ export default function AddOfflineBookingModal({
             <Pressable onPress={() => applyPercent(50)} style={[styles.percentChip, { backgroundColor: colors.surface, borderColor: colors.border }]}>
               <Text style={[styles.percentChipText, { color: colors.text }]}>50% Advance</Text>
             </Pressable>
-            <Pressable onPress={() => applyPercent(30)} style={[styles.percentChip, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.percentChipText, { color: colors.text }]}>30% Advance</Text>
-            </Pressable>
             <View style={styles.duePreview}>
               <Text style={[styles.duePreviewLabel, { color: colors.muted }]}>Due Balance:</Text>
               <Text style={[styles.duePreviewValue, { color: dueAmount > 0 ? colors.amber : colors.green }]}>

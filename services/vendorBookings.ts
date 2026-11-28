@@ -429,7 +429,7 @@ export const VendorBookingService = {
       : (input.packagePrice || 0);
     const advance = typeof input.advanceAmount === "number" && input.advanceAmount > 0
       ? input.advanceAmount
-      : Math.round(total * 0.30);
+      : getBookingFeeForAmount(total).fee;
     const due = typeof input.dueAmount === "number"
       ? input.dueAmount
       : (total - advance);
@@ -520,7 +520,7 @@ export const VendorBookingService = {
       await supabase.from("vendor_notifications").insert({
         vendor_id: input.vendorId,
         title: "New Booking Request!",
-        body: `${input.customerName.trim()} booked for ${input.startDate || input.eventDate} (${days} ${days === 1 ? "day" : "days"}). 30% advance ₹${advance.toLocaleString("en-IN")} paid.`,
+        body: `${input.customerName.trim()} booked for ${input.startDate || input.eventDate} (${days} ${days === 1 ? "day" : "days"}). Platform booking fee ₹${advance.toLocaleString("en-IN")} paid.`,
         kind: "booking_request",
         target_path: "/VendorBookings",
         is_read: false,
