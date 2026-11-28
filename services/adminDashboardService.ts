@@ -1,4 +1,6 @@
+import { revenueDateKey } from "@/lib/adminRevenue";
 import { supabase } from "@/services/supabase";
+import { subscribeAdminTables } from "@/services/adminRealtime";
 import type {
   AdminDashboardSnapshot,
   DashboardActivity,
@@ -12,12 +14,12 @@ import type {
 const CACHE_TTL = 30_000;
 let cache: AdminDashboardSnapshot | null = null;
 let request: Promise<AdminDashboardSnapshot> | null = null;
-let realtimeSubscriptionSequence = 0;
+let realtimeOnline = false;
+let invalidation = 0;
 
 const startOfToday = () => {
-  const date = new Date();
-  date.setHours(0, 0, 0, 0);
-  return date.toISOString();
+  const day = revenueDateKey(new Date().toISOString());
+  return new Date(`${day}T00:00:00+05:30`).toISOString();
 };
 
 const message = (error: unknown) =>
@@ -32,6 +34,16 @@ async function count(
   );
   if (result.error) throw result.error;
   return result.count ?? 0;
+}
+
+async function loadRatings(): Promise<{ rating: number }[]> {
+  const rows: { rating: number }[] = [];
+  for (let from = 0; ; from += 500) {
+    const { data, error } = await supabase.from("reviews").select("rating").order("id").range(from, from + 499);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if ((data ?? []).length < 500) return rows;
+  }
 }
 
 async function loadStatistics(): Promise<DashboardStatistics> {
@@ -69,7 +81,7 @@ async function loadStatistics(): Promise<DashboardStatistics> {
     count("vendor_applications", (q) => q.eq("status", "rejected")),
     count("categories"),
     count("reviews"),
-    supabase.from("reviews").select("rating"),
+    loadRatings(),
     count("profiles", (q) => q.eq("role", "public_user").gte("created_at", today)),
     count("profiles", (q) => q.eq("role", "vendor").gte("created_at", today)),
     count("vendor_applications", (q) => q.gte("submitted_at", today)),
@@ -77,18 +89,20 @@ async function loadStatistics(): Promise<DashboardStatistics> {
     count("vendor_applications", (q) => q.eq("status", "rejected").gte("reviewed_at", today)),
     count("reviews", (q) => q.gte("created_at", today)),
     count("vendors", (q) => q.or("description.is.null,logo_url.is.null")),
-    count("subscriptions", (q) => q.eq("status", "expired")),
+    supabase.rpc("admin_subscription_metrics").then(({ data, error }) => {
+      if (error || !data) throw error || new Error("Subscription metrics unavailable.");
+      return Number(data.expired ?? 0);
+    }),
     count("vendor_bookings", (q) =>
-      q.in("booking_status", ["pending_vendor_confirmation", "pending", "pending_payment"]),
-    ).catch(() => 0),
-    count("vendor_bookings").catch(() => 0),
-    count("customer_payment_destinations", (q) => q.eq("status", "pending")).catch(() => 0),
+      q.in("booking_status", ["ADMIN_PENDING", "admin_pending", "VENDOR_PENDING", "vendor_pending", "pending_vendor_confirmation", "pending", "pending_payment"]),
+    ),
+    count("vendor_bookings"),
+    count("customer_payment_destinations", (q) => q.eq("status", "pending")),
     count("referral_payout_requests", (q) =>
       q.in("status", ["requested", "under_review", "approved", "processing", "payment_pending"]),
-    ).catch(() => 0),
+    ),
   ]);
-  if (ratings.error) throw ratings.error;
-  const values = (ratings.data ?? []).map((item) => Number(item.rating));
+  const values = ratings.map((item) => Number(item.rating));
   const averageRating = values.length
     ? values.reduce((sum, rating) => sum + rating, 0) / values.length
     : 0;
@@ -217,7 +231,7 @@ async function loadHealth(): Promise<DashboardHealth> {
     supabase: database.error ? "unavailable" : "online",
     database: database.error ? "unavailable" : "online",
     authentication: auth.error ? "unavailable" : "online",
-    realtime: "unavailable",
+    realtime: realtimeOnline ? "online" : "unavailable",
     mediaStorage:
       process.env.EXPO_PUBLIC_CLOUDINARY_CLOUD_NAME
         ? "configured"
@@ -255,7 +269,13 @@ export const AdminDashboardService = {
   async load(force = false) {
     if (!force && cache && Date.now() - cache.loadedAt < CACHE_TTL) return cache;
     if (request) return request;
-    request = fetchSnapshot()
+    request = (async () => {
+      for (;;) {
+        const version = invalidation;
+        const result = await fetchSnapshot();
+        if (version === invalidation) return result;
+      }
+    })()
       .then((snapshot) => {
         cache = snapshot;
         return snapshot;
@@ -264,31 +284,14 @@ export const AdminDashboardService = {
     return request;
   },
   invalidate() {
+    invalidation++;
     cache = null;
   },
   subscribe(onChange: () => void, onStatus: (online: boolean) => void) {
-    realtimeSubscriptionSequence += 1;
-    const channel = supabase.channel(
-      `admin-dashboard-live-${realtimeSubscriptionSequence}`,
-    );
-    for (const table of [
-      "vendor_applications",
-      "profiles",
-      "reviews",
-      "vendors",
-      "categories",
-      "account_deletion_requests",
-    ]) {
-      channel.on(
-        "postgres_changes",
-        { event: "*", schema: "public", table },
-        onChange,
-      );
-    }
-    channel.subscribe((status) => onStatus(status === "SUBSCRIBED"));
-    return () => {
-      void channel.unsubscribe();
-      void supabase.removeChannel(channel);
-    };
+    return subscribeAdminTables("admin-dashboard", [
+      "vendor_applications", "profiles", "reviews", "vendors", "categories",
+      "account_deletion_requests", "vendor_subscriptions", "subscription_plans",
+      "vendor_bookings", "customer_payment_destinations", "referral_payout_requests",
+    ], onChange, (online) => { realtimeOnline = online; onStatus(online); });
   },
 };

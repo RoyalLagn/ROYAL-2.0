@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { collectedBookingFee, isCancelledBooking, isConfirmedBooking, isPendingBookingRefund, isRefundedBooking } from "@/lib/adminBookingMetrics";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -67,11 +68,14 @@ export default function PaymentsAdmin() {
 
   // ----------------- Bookings & Refunds State -----------------
   const [bookings, setBookings] = useState<VendorBooking[]>([]);
-  const [loadingBookings, setLoadingBookings] = useState(false);
+  const [loadingBookings, setLoadingBookings] = useState(true);
+  const [bookingError, setBookingError] = useState<string | null>(null);
+  const bookingSequence = useRef(0);
   const [bookingFilter, setBookingFilter] = useState<"all" | "pending_refund" | "refunded" | "confirmed">("all");
   const [bookingSearch, setBookingSearch] = useState("");
   const [refundModalBooking, setRefundModalBooking] = useState<VendorBooking | null>(null);
   const [refundNotes, setRefundNotes] = useState("");
+  const [refundTxnRef, setRefundTxnRef] = useState("");
   const [processingRefund, setProcessingRefund] = useState(false);
 
   const loadSubscriptions = useCallback(async () => {
@@ -87,14 +91,16 @@ export default function PaymentsAdmin() {
   }, []);
 
   const loadBookings = useCallback(async () => {
+    const sequence = ++bookingSequence.current;
     setLoadingBookings(true);
     try {
       const all = await VendorBookingService.listAllBookingsForAdmin();
-      setBookings(all);
-    } catch (err) {
-      console.warn("Could not load bookings for admin", err);
+      if (sequence !== bookingSequence.current) return;
+      setBookings(all); setBookingError(null);
+    } catch {
+      if (sequence === bookingSequence.current) setBookingError("Unable to load bookings and refunds. Retry for current records.");
     } finally {
-      setLoadingBookings(false);
+      if (sequence === bookingSequence.current) setLoadingBookings(false);
     }
   }, []);
 
@@ -109,6 +115,8 @@ export default function PaymentsAdmin() {
   );
 
   useEffect(() => SubscriptionAdminService.subscribe(() => void loadSubscriptions()), [loadSubscriptions]);
+
+  useEffect(() => VendorBookingService.subscribeToBookings(() => void loadBookings()), [loadBookings]);
 
   // Subscription filters
   const categories = useMemo(
@@ -138,13 +146,12 @@ export default function PaymentsAdmin() {
   // Bookings & Refunds filters
   const filteredBookings = useMemo(() => {
     return bookings.filter((b) => {
-      const isCancelledStatus = ["cancelled", "cancelled_by_vendor", "cancelled_by_customer"].includes(b.booking_status);
       if (bookingFilter === "pending_refund") {
-        if (!isCancelledStatus || b.refund_status === "refunded") return false;
+        if (!isPendingBookingRefund(b)) return false;
       } else if (bookingFilter === "refunded") {
-        if (b.refund_status !== "refunded") return false;
+        if (!isRefundedBooking(b)) return false;
       } else if (bookingFilter === "confirmed") {
-        if (b.booking_status !== "confirmed") return false;
+        if (!isConfirmedBooking(b)) return false;
       }
 
       if (!bookingSearch.trim()) return true;
@@ -161,12 +168,12 @@ export default function PaymentsAdmin() {
 
   // Bookings Stats
   const bookingStats = useMemo(() => {
-    const totalAdvance = bookings.reduce((sum, b) => sum + (Number(b.advance_amount) || 0), 0);
-    const pendingRefunds = bookings.filter((b) => ["cancelled", "cancelled_by_vendor", "cancelled_by_customer"].includes(b.booking_status) && b.refund_status !== "refunded");
-    const pendingRefundAmount = pendingRefunds.reduce((sum, b) => sum + (Number(b.advance_amount) || 0), 0);
-    const completedRefunds = bookings.filter((b) => b.refund_status === "refunded");
-    const completedRefundAmount = completedRefunds.reduce((sum, b) => sum + (Number(b.advance_amount) || 0), 0);
-    const confirmedCount = bookings.filter((b) => b.booking_status === "confirmed").length;
+    const totalAdvance = bookings.reduce((sum, b) => sum + collectedBookingFee(b), 0);
+    const pendingRefunds = bookings.filter(isPendingBookingRefund);
+    const pendingRefundAmount = pendingRefunds.reduce((sum, b) => sum + (Number(b.refund_amount) || 0), 0);
+    const completedRefunds = bookings.filter((b) => isRefundedBooking(b));
+    const completedRefundAmount = completedRefunds.reduce((sum, b) => sum + (Number(b.refund_amount) || 0), 0);
+    const confirmedCount = bookings.filter(isConfirmedBooking).length;
 
     return {
       totalAdvance,
@@ -179,19 +186,21 @@ export default function PaymentsAdmin() {
   }, [bookings]);
 
   const handleProcessRefundSubmit = async () => {
-    if (!refundModalBooking) return;
+    if (!refundModalBooking || processingRefund) return;
+    if (!refundTxnRef.trim()) return Alert.alert("Refund reference required", "Enter the reference for a refund already completed outside this application.");
     setProcessingRefund(true);
     try {
       await VendorBookingService.processAdminRefund(
         refundModalBooking.id,
-        refundNotes.trim() || "Processed via Razorpay gateway by admin"
+        refundNotes.trim() || "Completed refund recorded by admin",
+        refundTxnRef.trim()
       );
       setRefundModalBooking(null);
-      setRefundNotes("");
+      setRefundNotes(""); setRefundTxnRef("");
       await loadBookings();
       Alert.alert(
         "Refund Processed",
-        `Refund of ${money(refundModalBooking.advance_amount)} marked as refunded for Ticket #${refundModalBooking.ticket_id}.`
+        `Refund of ${money(refundModalBooking.refund_amount)} marked as refunded for Ticket #${refundModalBooking.ticket_id}.`
       );
     } catch (err) {
       Alert.alert("Failed", err instanceof Error ? err.message : "Unable to process refund.");
@@ -249,11 +258,11 @@ export default function PaymentsAdmin() {
           >
             <RotateCcw size={17} color={mainTab === "booking_refunds" ? "#FFF" : adminPalette.textMuted} />
             <Text style={[styles.masterTabText, mainTab === "booking_refunds" && styles.masterTabTextActive]}>
-              Booking Advances & Refunds
+              Booking Fees & Refunds
             </Text>
-            {bookingStats.pendingCount > 0 ? (
+            {!bookingError && !loadingBookings && bookingStats.pendingCount > 0 ? (
               <View style={styles.badgePending}>
-                <Text style={styles.badgePendingText}>{bookingStats.pendingCount}</Text>
+                <Text style={styles.badgePendingText}>{bookingError || loadingBookings ? "—" : bookingStats.pendingCount}</Text>
               </View>
             ) : null}
           </Pressable>
@@ -268,9 +277,9 @@ export default function PaymentsAdmin() {
                   <View style={[styles.statIcon, { backgroundColor: `${tint}15` }]}>
                     <Icon size={20} color={tint} />
                   </View>
-                  <Text style={styles.statValue}>{formatSubscriptionPrice(value)}</Text>
+                  <Text style={styles.statValue}>{error || loading ? "—" : formatSubscriptionPrice(value)}</Text>
                   <Text style={styles.statLabel}>
-                    {label} · {count}
+                    {label} · {error || loading ? "—" : count}
                   </Text>
                 </View>
               ))}
@@ -488,17 +497,17 @@ export default function PaymentsAdmin() {
                 <View style={[styles.statIcon, { backgroundColor: "#DCFCE7" }]}>
                   <Wallet size={20} color="#16A34A" />
                 </View>
-                <Text style={styles.statValue}>{money(bookingStats.totalAdvance)}</Text>
-                <Text style={styles.statLabel}>Total 30% Advance Collected</Text>
+                <Text style={styles.statValue}>{bookingError || loadingBookings ? "—" : money(bookingStats.totalAdvance)}</Text>
+                <Text style={styles.statLabel}>Online Booking Fees Collected</Text>
               </View>
 
               <View style={styles.stat}>
                 <View style={[styles.statIcon, { backgroundColor: "#FEF3C7" }]}>
                   <RotateCcw size={20} color="#D97706" />
                 </View>
-                <Text style={[styles.statValue, { color: "#D97706" }]}>{money(bookingStats.pendingRefundAmount)}</Text>
+                <Text style={[styles.statValue, { color: "#D97706" }]}>{bookingError || loadingBookings ? "—" : money(bookingStats.pendingRefundAmount)}</Text>
                 <Text style={styles.statLabel}>
-                  Pending 72h Refunds · {bookingStats.pendingCount}
+                  Pending Refunds · {bookingError || loadingBookings ? "—" : bookingStats.pendingCount}
                 </Text>
               </View>
 
@@ -506,9 +515,9 @@ export default function PaymentsAdmin() {
                 <View style={[styles.statIcon, { backgroundColor: "#DBEAFE" }]}>
                   <FileCheck size={20} color="#2563EB" />
                 </View>
-                <Text style={styles.statValue}>{money(bookingStats.completedRefundAmount)}</Text>
+                <Text style={styles.statValue}>{bookingError || loadingBookings ? "—" : money(bookingStats.completedRefundAmount)}</Text>
                 <Text style={styles.statLabel}>
-                  Refunds Processed · {bookingStats.completedCount}
+                  Refunds Processed · {bookingError || loadingBookings ? "—" : bookingStats.completedCount}
                 </Text>
               </View>
 
@@ -516,7 +525,7 @@ export default function PaymentsAdmin() {
                 <View style={[styles.statIcon, { backgroundColor: "#F3E8FF" }]}>
                   <Ticket size={20} color="#7C3AED" />
                 </View>
-                <Text style={styles.statValue}>{bookingStats.confirmedCount}</Text>
+                <Text style={styles.statValue}>{bookingError || loadingBookings ? "—" : bookingStats.confirmedCount}</Text>
                 <Text style={styles.statLabel}>Confirmed Client Tickets</Text>
               </View>
             </View>
@@ -542,7 +551,7 @@ export default function PaymentsAdmin() {
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.filterStrip, { marginTop: 10 }]}>
                 {[
                   ["all", "All Bookings"],
-                  ["pending_refund", `Pending Refunds (${bookingStats.pendingCount})`],
+                  ["pending_refund", `Pending Refunds (${bookingError || loadingBookings ? "—" : bookingStats.pendingCount})`],
                   ["refunded", "Refunds Processed"],
                   ["confirmed", "Confirmed Tickets"],
                 ].map(([val, lbl]) => (
@@ -556,13 +565,14 @@ export default function PaymentsAdmin() {
                 ))}
               </ScrollView>
               <Text style={styles.resultsCount}>
-                Showing {filteredBookings.length} booking record{filteredBookings.length === 1 ? "" : "s"}
+                {bookingError || loadingBookings ? "Current records unavailable · " : "Showing "}{bookingError || loadingBookings ? "—" : filteredBookings.length} booking record{filteredBookings.length === 1 ? "" : "s"}
               </Text>
             </View>
 
             {loadingBookings ? <ActivityIndicator color={pink} style={{ marginTop: 35 }} /> : null}
 
-            {!loadingBookings && filteredBookings.length === 0 ? (
+            {bookingError ? <View style={styles.error}><Text style={styles.errorText}>{bookingError}</Text><Pressable onPress={() => void loadBookings()} accessibilityRole="button"><Text style={styles.errorText}>Retry</Text></Pressable></View> : null}
+            {!loadingBookings && !bookingError && filteredBookings.length === 0 ? (
               <View style={styles.empty}>
                 <Ticket size={28} color={pink} />
                 <Text style={styles.emptyTitle}>No matching bookings or refunds found</Text>
@@ -575,11 +585,11 @@ export default function PaymentsAdmin() {
             ) : null}
 
             <View style={styles.bookingList}>
-              {filteredBookings.map((b) => {
-                const isCancelled = b.booking_status === "cancelled";
-                const isConfirmed = b.booking_status === "confirmed";
-                const isRefundPending = isCancelled && b.refund_status !== "refunded";
-                const isRefundDone = b.refund_status === "refunded";
+              {!bookingError && filteredBookings.map((b) => {
+                const isCancelled = isCancelledBooking(b);
+                const isConfirmed = isConfirmedBooking(b);
+                const isRefundPending = isPendingBookingRefund(b);
+                const isRefundDone = isRefundedBooking(b);
 
                 return (
                   <View
@@ -666,8 +676,8 @@ export default function PaymentsAdmin() {
                         <Text style={styles.finCellVal}>{money(b.total_amount)}</Text>
                       </View>
                       <View style={[styles.finCell, styles.finCellAdv]}>
-                        <Text style={styles.finCellLabelAdv}>30% ADVANCE PAID</Text>
-                        <Text style={styles.finCellValAdv}>{money(b.advance_amount)}</Text>
+                        <Text style={styles.finCellLabelAdv}>RECORDED BOOKING PAYMENT</Text>
+                        <Text style={styles.finCellValAdv}>{money(collectedBookingFee(b))}</Text>
                       </View>
                       <View style={styles.finCell}>
                         <Text style={styles.finCellLabel}>70% DUE AT SITE</Text>
@@ -696,18 +706,18 @@ export default function PaymentsAdmin() {
                           <View style={styles.refundActionRow}>
                             <View style={styles.flex}>
                               <Text style={styles.refundPromptText}>
-                                Customer was promised refund of {money(b.advance_amount)} within 72 hours.
+                                Recorded refund amount: {money(b.refund_amount)}. Complete the refund externally before recording its reference.
                               </Text>
                             </View>
                             <Pressable
                               onPress={() => {
-                                setRefundNotes(`Refund of ${money(b.advance_amount)} processed via Razorpay gateway`);
+                                setRefundNotes(""); setRefundTxnRef("");
                                 setRefundModalBooking(b);
                               }}
                               style={styles.processRefundBtn}
                             >
                               <RotateCcw size={15} color="#FFF" />
-                              <Text style={styles.processRefundBtnText}>Process Refund ({money(b.advance_amount)})</Text>
+                              <Text style={styles.processRefundBtnText}>Record Completed Refund ({money(b.refund_amount)})</Text>
                             </Pressable>
                           </View>
                         ) : isRefundDone ? (
@@ -738,7 +748,7 @@ export default function PaymentsAdmin() {
         <View style={styles.modalBackdrop}>
           <View style={styles.modalBox}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Process Customer Refund</Text>
+              <Text style={styles.modalTitle}>Record Completed Customer Refund</Text>
               <Pressable onPress={() => setRefundModalBooking(null)}>
                 <X size={20} color={adminPalette.text} />
               </Pressable>
@@ -755,7 +765,7 @@ export default function PaymentsAdmin() {
               </Text>
               <Text style={styles.modalDetailRow}>
                 <Text style={styles.modalDetailLabel}>Refund Amount: </Text>
-                <Text style={{ fontWeight: "900", color: "#16A34A" }}>{money(refundModalBooking?.advance_amount)}</Text>
+                <Text style={{ fontWeight: "900", color: "#16A34A" }}>{money(refundModalBooking?.refund_amount)}</Text>
               </Text>
               <Text style={styles.modalDetailRow}>
                 <Text style={styles.modalDetailLabel}>Payment ID: </Text>
@@ -763,7 +773,9 @@ export default function PaymentsAdmin() {
               </Text>
             </View>
 
-            <Text style={styles.modalInputLabel}>Admin Refund Notes / Gateway Ref:</Text>
+            <Text style={styles.modalInputLabel}>Completed refund transaction reference</Text>
+            <TextInput value={refundTxnRef} onChangeText={setRefundTxnRef} placeholder="Completed refund reference" style={styles.modalInput} />
+            <Text style={styles.modalInputLabel}>Admin refund notes</Text>
             <TextInput
               value={refundNotes}
               onChangeText={setRefundNotes}

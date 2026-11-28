@@ -1,3 +1,4 @@
+import { subscribeAdminTables } from "@/services/adminRealtime";
 import { supabase } from "@/services/supabase";
 
 export type AdminVendorSubscriptionRow = {
@@ -305,8 +306,16 @@ export class SubscriptionAdminService {
   }
 
   static async listPayments() {
-    const { data, error } = await supabase.from("subscription_payments").select("*,vendors(business_name,owner_name,category_id,categories(name)),subscription_plans(name)").order("created_at", { ascending: false }).limit(500);
-    if (error) throw error; return data ?? [];
+    const rows: any[] = [];
+    const pageSize = 500;
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await supabase.from("subscription_payments")
+        .select("*,vendors(business_name,owner_name,category_id,categories(name)),subscription_plans(name)")
+        .order("created_at", { ascending: false }).order("id").range(from, from + pageSize - 1);
+      if (error) throw error;
+      rows.push(...(data ?? []));
+      if ((data ?? []).length < pageSize) return rows;
+    }
   }
 
   static async listEvents(vendorId?: string) {
@@ -317,11 +326,10 @@ export class SubscriptionAdminService {
   }
 
   static subscribe(onChange: () => void) {
-    const channel = supabase.channel(`subscription-admin-${Date.now()}`);
-    for (const table of ["vendor_subscriptions", "subscription_plans", "subscription_payments", "vendors"]) {
-      channel.on("postgres_changes", { event: "*", schema: "public", table }, onChange);
-    }
-    channel.subscribe();
-    return () => { void channel.unsubscribe(); void supabase.removeChannel(channel); };
+    return subscribeAdminTables("subscription-admin", [
+      "vendor_subscriptions", "subscription_plans", "subscription_payments", "vendors",
+      "subscription_plan_billing_options", "subscription_plan_features",
+      "subscription_feature_definitions", "subscription_offers", "subscription_events", "categories",
+    ], onChange);
   }
 }

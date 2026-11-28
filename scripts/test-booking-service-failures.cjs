@@ -5,7 +5,7 @@ const ts=require('typescript');
 let rpcResult={data:null,error:{message:'database unavailable'}},queryFails=false,invokeResult;
 let localWrites=0;
 const row={id:'11111111-1111-4111-8111-111111111111',vendor_id:'vendor',customer_name:'Fixture',total_amount:1000,advance_amount:0,due_amount:1000,payment_status:'pending',booking_status:'confirmed',source:'offline'};
-const query={select(){return this;},eq(){return this;},not(){return this;},order:async()=>({data:queryFails?null:[row],error:queryFails?new Error('database unavailable'):null})};
+const query={select(){return this;},eq(){return this;},not(){return this;},order(){return this;},range(){return this;},then(resolve){return Promise.resolve({data:queryFails?null:[row],error:queryFails?new Error('database unavailable'):null}).then(resolve);}};
 const client={rpc:async()=>rpcResult,from:()=>query,functions:{invoke:async()=>invokeResult}};
 const moduleStub={exports:{}};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('services/vendorBookings.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,{

@@ -39,9 +39,12 @@ Deno.serve(async (request) => {
       if (!providerResponse.ok) throw new Error(providerPayment?.error?.description ?? "Unable to capture payment");
     }
     if (providerPayment.status !== "captured") throw new Error(`Payment is ${providerPayment.status ?? "not captured"}`);
-    await admin.from("featured_vendor_payments").update({ payment_status: "captured", razorpay_payment_id: providerPaymentId,
+    const {error:paymentUpdateError}=await admin.from("featured_vendor_payments").update({ payment_status: "captured", razorpay_payment_id: providerPaymentId,
+      ...(Number.isSafeInteger(providerPayment.fee) && providerPayment.fee >= 0 ? { gateway_fee_minor: providerPayment.fee } : {}),
+      ...(Number.isSafeInteger(providerPayment.tax) && providerPayment.tax >= 0 ? { gateway_tax_minor: providerPayment.tax } : {}),
       payment_method: providerPayment.method ?? null, paid_at: providerPayment.created_at ? new Date(Number(providerPayment.created_at) * 1000).toISOString() : new Date().toISOString() })
       .eq("id", payment.id).in("payment_status", ["created", "pending", "authorized", "captured", "failed"]);
+    if(paymentUpdateError) throw paymentUpdateError;
     const { data: placementId, error: activationError } = await admin.rpc("activate_verified_featured_payment", {
       target_payment_id: payment.id, verified_payment_id: providerPaymentId, verified_method: providerPayment.method ?? null,
     });

@@ -56,13 +56,8 @@ export function AdminDashboardProvider({ children }: { children: React.ReactNode
           : current);
       },
     );
-    const fallbackRefresh = setInterval(() => {
-      AdminDashboardService.invalidate();
-      void load(true);
-    }, 60_000);
     return () => {
       if (timer) clearTimeout(timer);
-      clearInterval(fallbackRefresh);
       unsubscribe();
     };
   }, [load]);

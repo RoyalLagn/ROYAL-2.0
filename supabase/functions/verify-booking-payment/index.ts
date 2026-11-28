@@ -167,7 +167,7 @@ Deno.serve(async (request) => {
         if (captureRes.ok) {
           const captureData = await captureRes.json();
           if (captureData?.status) {
-            paymentEntity.status = captureData.status;
+            Object.assign(paymentEntity, captureData);
           }
         } else {
           const captureErr = await captureRes.text();
@@ -204,6 +204,19 @@ Deno.serve(async (request) => {
       return json({ error: "Payment finalization failed: unexpected database result" }, 500);
     }
 
+    let reportingPending = false;
+    const costs = {
+      ...(Number.isSafeInteger(paymentEntity.fee) && paymentEntity.fee >= 0 ? { gateway_fee_minor: paymentEntity.fee } : {}),
+      ...(Number.isSafeInteger(paymentEntity.tax) && paymentEntity.tax >= 0 ? { gateway_tax_minor: paymentEntity.tax } : {}),
+    };
+    if (Object.keys(costs).length) {
+      const { error: costError } = await admin.from("vendor_bookings").update(costs).eq("id", booking.id).eq("razorpay_payment_id", razorpayPaymentId);
+      if (costError) {
+        console.warn("Booking gateway costs pending reconciliation:", costError);
+        reportingPending = true;
+      }
+    }
+
     return json({
       success: true,
       bookingId: finalizeData.booking_id || booking.booking_id,
@@ -213,6 +226,7 @@ Deno.serve(async (request) => {
       advanceAmount: finalizeData.booking_fee_amount || expectedFee,
       dueAmount: booking.due_amount,
       refundPending: finalizeData.refund_pending === true,
+      reportingPending,
     });
   } catch (err) {
     console.error("Error verifying payment:", err);

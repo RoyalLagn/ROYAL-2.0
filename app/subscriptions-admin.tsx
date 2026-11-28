@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
@@ -114,6 +114,7 @@ export default function SubscriptionsAdmin() {
   const { isPhone, isTablet, contentPadding } = useResponsiveLayout();
   const [tab, setTab] = useState<Tab>("plans");
   const [loading, setLoading] = useState(true);
+  const loadSequence = useRef(0);
   const [saving, setSaving] = useState(false);
   const [changingPlanId, setChangingPlanId] = useState<string | null>(null);
   const [deletingPlanId, setDeletingPlanId] = useState<string | null>(null);
@@ -144,6 +145,7 @@ export default function SubscriptionsAdmin() {
   const [billingEditor, setBillingEditor] = useState<AdminBillingOptionInput | null>(null);
 
   const load = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     setLoading(true); setError(null);
     try {
       const nextPlans = await SubscriptionAdminService.listPlans();
@@ -151,6 +153,7 @@ export default function SubscriptionsAdmin() {
         SubscriptionAdminService.metrics(), SubscriptionAdminService.listOffers(), SubscriptionAdminService.listVendors(search, statusFilter, categoryFilter, planFilter, subscriberPage, SUBSCRIBERS_PER_PAGE), SubscriptionAdminService.listFeatures(),
         SubscriptionAdminService.listSubscriberCategoryCounts(),
       ]);
+      if (sequence !== loadSequence.current) return;
       setMetrics(nextMetrics ?? {}); setPlans(nextPlans); setOffers(nextOffers); setVendors(nextVendors);
       if (nextVendors.length) setSubscriberTotal(Number(nextVendors[0].total_count ?? 0));
       else if (subscriberPage === 1) setSubscriberTotal(0);
@@ -158,11 +161,12 @@ export default function SubscriptionsAdmin() {
       setFeatureIdByKey(Object.fromEntries((nextFeatures ?? []).map((feature: any) => [feature.feature_key, feature.id])));
       setCategoryCounts(nextCategoryCounts);
     } catch (caught) {
+      if (sequence !== loadSequence.current) return;
       setError(isSubscriptionSchemaMissing(caught)
         ? "Subscription database setup is required. Apply the pending Supabase migrations, then retry."
         : subscriptionErrorMessage(caught, "Unable to load subscription management."));
     }
-    finally { setLoading(false); }
+    finally { if (sequence === loadSequence.current) setLoading(false); }
   }, [search, statusFilter, categoryFilter, planFilter, subscriberPage]);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
   useEffect(() => SubscriptionAdminService.subscribe(() => void load()), [load]);
@@ -359,12 +363,12 @@ export default function SubscriptionsAdmin() {
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>{(["plans", "vendors", "offers"] as Tab[]).map((item) => <Pressable accessibilityRole="tab" accessibilityState={{ selected: tab === item }} key={item} onPress={() => setTab(item)} style={[styles.tab, tab === item && styles.tabActive]}><Text style={[styles.tabText, tab === item && styles.tabTextActive]}>{item === "vendors" ? "Subscribers" : item.charAt(0).toUpperCase() + item.slice(1)}</Text></Pressable>)}</ScrollView>
     {loading ? <ActivityIndicator color={pink} style={{ marginTop: 40 }} /> : null}{error ? <View style={styles.error}><Text style={styles.errorText}>{error}</Text><Pressable onPress={load}><Text style={styles.retry}>Retry</Text></Pressable></View> : null}
 
-    {!loading && tab === "plans" ? <><View style={styles.stats}>{activePlanStats.map(({ slug, label, value, icon: Icon, tint }) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={`View ${label}`} onPress={() => openActivePlan(slug)} style={({ pressed }) => [styles.stat, pressed && styles.pressed]}><View style={[styles.statIcon, { backgroundColor: `${tint}16` }]}><Icon size={20} color={tint} /></View><Text style={styles.statValue}>{value}</Text><Text style={styles.statLabel}>{label}</Text></Pressable>)}</View><View style={styles.sectionRow}><View style={styles.flex}><Text style={styles.sectionTitle}>Plans</Text><Text style={styles.sectionHint}>Set availability here. Open details only when you need to change the plan.</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Add subscription plan" onPress={openNewPlan} style={({ pressed }) => [styles.add, pressed && styles.pressed]}><Plus size={17} color="#FFF" /><Text style={styles.addText}>Add plan</Text></Pressable></View><View style={styles.list}>{plans.map((plan, index) => <AdminReveal key={plan.id} index={index}><View style={styles.card}><View style={styles.cardTop}><MembershipBadge planName={plan.name} size={58} /><View style={styles.flex}><Text style={styles.cardTitle}>{plan.name}{plan.is_permanent ? " · Free forever" : ""}</Text><Text style={styles.cardSub}>{plan.description}</Text></View>{plan.status === "archived" ? <Text style={styles.statusBadge}>Archived</Text> : null}</View>
+    {!loading && !error && tab === "plans" ? <><View style={styles.stats}>{activePlanStats.map(({ slug, label, value, icon: Icon, tint }) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={`View ${label}`} onPress={() => openActivePlan(slug)} style={({ pressed }) => [styles.stat, pressed && styles.pressed]}><View style={[styles.statIcon, { backgroundColor: `${tint}16` }]}><Icon size={20} color={tint} /></View><Text style={styles.statValue}>{value}</Text><Text style={styles.statLabel}>{label}</Text></Pressable>)}</View><View style={styles.sectionRow}><View style={styles.flex}><Text style={styles.sectionTitle}>Plans</Text><Text style={styles.sectionHint}>Set availability here. Open details only when you need to change the plan.</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Add subscription plan" onPress={openNewPlan} style={({ pressed }) => [styles.add, pressed && styles.pressed]}><Plus size={17} color="#FFF" /><Text style={styles.addText}>Add plan</Text></Pressable></View><View style={styles.list}>{plans.map((plan, index) => <AdminReveal key={plan.id} index={index}><View style={styles.card}><View style={styles.cardTop}><MembershipBadge planName={plan.name} size={58} /><View style={styles.flex}><Text style={styles.cardTitle}>{plan.name}{plan.is_permanent ? " · Free forever" : ""}</Text><Text style={styles.cardSub}>{plan.description}</Text></View>{plan.status === "archived" ? <Text style={styles.statusBadge}>Archived</Text> : null}</View>
       {plan.status !== "archived" ? <PlanAvailability plan={plan} busy={changingPlanId === plan.id} onChange={(status) => changePlanAvailability(plan, status)} /> : <Text style={styles.availabilityHelp}>{availabilityHelp.archived}</Text>}
       <View style={styles.planFacts}><Text style={styles.planFact}>{billingPrice(plan, "month") ?? "No monthly price"}<Text style={styles.period}> / month</Text></Text>{billingPrice(plan, "year") ? <Text style={styles.planFact}>{billingPrice(plan, "year")}<Text style={styles.period}> / year</Text></Text> : null}<Text style={styles.planFact}>{planQuota(plan, "upload_gallery")} images · up to {plan.max_image_upload_mb ?? 5} MB each</Text></View>
       <View style={styles.cardActions}><Pressable accessibilityRole="button" onPress={() => { setPlanEditor({ ...plan }); setPlanEditorExtras(planExtrasFrom(plan)); }} style={({ pressed }) => [styles.secondary, pressed && styles.pressed]}><Edit3 size={15} color={pink} /><Text style={styles.secondaryText}>Details</Text></Pressable><Pressable accessibilityRole="button" onPress={() => void openBilling(plan)} style={({ pressed }) => [styles.secondary, pressed && styles.pressed]}><CalendarClock size={15} color={pink} /><Text style={styles.secondaryText}>Pricing</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel={`Delete ${plan.name}`} disabled={deletingPlanId === plan.id} onPress={() => confirmDeletePlan(plan)} style={({ pressed }) => [styles.dangerSecondary, pressed && styles.pressed]}>{deletingPlanId === plan.id ? <ActivityIndicator size="small" color={adminPalette.error} /> : <><Trash2 size={15} color={adminPalette.error} /><Text style={styles.dangerSecondaryText}>Delete Plan</Text></>}</Pressable></View></View></AdminReveal>)}</View></> : null}
 
-    {!loading && tab === "vendors" ? <>
+    {!loading && !error && tab === "vendors" ? <>
       <View style={styles.searchBox}><Search size={17} color="#8D8188" /><TextInput value={search} onChangeText={(value) => { setSearch(value); setSubscriberPage(1); }} onSubmitEditing={load} placeholder="Search Vendor, owner, email or ID" style={styles.searchInput} /><Pressable onPress={load}><Text style={styles.retry}>Search</Text></Pressable></View>
       <View style={styles.categoryFilterField}>
         <HierarchySelect
@@ -387,7 +391,7 @@ export default function SubscriptionsAdmin() {
       {subscriberTotal > SUBSCRIBERS_PER_PAGE ? <PaginationBar page={subscriberPage} pages={subscriberPages} onPage={setSubscriberPage} total={subscriberTotal} pageSize={SUBSCRIBERS_PER_PAGE} /> : null}
     </> : null}
 
-    {!loading && tab === "offers" ? <><View style={styles.sectionRow}><View><Text style={styles.sectionTitle}>Promotional offers</Text><Text style={styles.sectionHint}>Time-limited discounts for Monthly, Yearly, or both</Text></View><Pressable onPress={() => setOfferEditor({ ...emptyOffer })} style={styles.add}><Plus size={17} color="#FFF" /><Text style={styles.addText}>Offer</Text></Pressable></View><View style={styles.list}>{offers.map((offer) => <View key={offer.id} style={styles.card}><View style={styles.cardTop}><View style={[styles.statIcon, { backgroundColor: adminPalette.warningSubtle }]}><Gift size={19} color={adminPalette.warning} /></View><View style={styles.flex}><Text style={styles.cardTitle}>{offer.name}</Text><Text style={styles.cardSub}>{offer.description || "No vendor message"}</Text><Text style={styles.cardSub}>{offer.discount_type === "percentage" ? `${Number(offer.discount_value)}% off` : `${offer.discount_type} discount`} · {(offer.applicable_billing_intervals || []).length ? offer.applicable_billing_intervals.map((value: string) => value === "year" ? "Yearly" : "Monthly").join(" + ") : "Monthly + Yearly"}</Text></View><Text style={{ color: offer.is_active ? adminPalette.success : "#8D8188", fontWeight: "700", fontSize: typeScale.caption }}>{offer.is_active ? "ACTIVE" : "OFF"}</Text></View><View style={styles.cardActions}><Pressable onPress={() => setOfferEditor({ ...offer })} style={styles.secondary}><Edit3 size={15} color={pink} /><Text style={styles.secondaryText}>Edit</Text></Pressable><Pressable onPress={() => Alert.alert("Remove offer?", "This offer will be archived.", [{ text: "Cancel", style: "cancel" }, { text: "Archive", style: "destructive", onPress: () => void SubscriptionAdminService.archiveOffer(offer.id).then(load) }])} style={styles.iconDanger}><Trash2 size={16} color={adminPalette.error} /></Pressable></View></View>)}</View></> : null}
+    {!loading && !error && tab === "offers" ? <><View style={styles.sectionRow}><View><Text style={styles.sectionTitle}>Promotional offers</Text><Text style={styles.sectionHint}>Time-limited discounts for Monthly, Yearly, or both</Text></View><Pressable onPress={() => setOfferEditor({ ...emptyOffer })} style={styles.add}><Plus size={17} color="#FFF" /><Text style={styles.addText}>Offer</Text></Pressable></View><View style={styles.list}>{offers.map((offer) => <View key={offer.id} style={styles.card}><View style={styles.cardTop}><View style={[styles.statIcon, { backgroundColor: adminPalette.warningSubtle }]}><Gift size={19} color={adminPalette.warning} /></View><View style={styles.flex}><Text style={styles.cardTitle}>{offer.name}</Text><Text style={styles.cardSub}>{offer.description || "No vendor message"}</Text><Text style={styles.cardSub}>{offer.discount_type === "percentage" ? `${Number(offer.discount_value)}% off` : `${offer.discount_type} discount`} · {(offer.applicable_billing_intervals || []).length ? offer.applicable_billing_intervals.map((value: string) => value === "year" ? "Yearly" : "Monthly").join(" + ") : "Monthly + Yearly"}</Text></View><Text style={{ color: offer.is_active ? adminPalette.success : "#8D8188", fontWeight: "700", fontSize: typeScale.caption }}>{offer.is_active ? "ACTIVE" : "OFF"}</Text></View><View style={styles.cardActions}><Pressable onPress={() => setOfferEditor({ ...offer })} style={styles.secondary}><Edit3 size={15} color={pink} /><Text style={styles.secondaryText}>Edit</Text></Pressable><Pressable onPress={() => Alert.alert("Remove offer?", "This offer will be archived.", [{ text: "Cancel", style: "cancel" }, { text: "Archive", style: "destructive", onPress: () => void SubscriptionAdminService.archiveOffer(offer.id).then(load) }])} style={styles.iconDanger}><Trash2 size={16} color={adminPalette.error} /></Pressable></View></View>)}</View></> : null}
 
     {!loading && !error && tab === "plans" && !plans.length ? <EmptySection title="No subscription plans" text="Create a plan to make it available to vendors." /> : null}
     {!loading && !error && tab === "vendors" && !vendors.length ? <EmptySection title="No matching vendors" text="Try another search or subscription status." /> : null}

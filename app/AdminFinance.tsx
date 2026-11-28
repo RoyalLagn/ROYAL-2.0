@@ -3,6 +3,8 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDime
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 import AdminFooter from "@/components/AdminFooter";
+import { EquityRevenueDashboard } from "@/components/admin/revenue/EquityRevenueDashboard";
+import { AdminPageHeader } from "@/components/admin/ui/AdminPageHeader";
 import { adminContentWidth } from "@/utils/responsiveLayout";
 
 const INK = "#151521", MUTED = "#696A75", LINE = "rgba(113,91,180,.16)", RED = "#E82936";
@@ -14,11 +16,12 @@ const money = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 const n = (value: string) => value.trim() === "" ? 0 : Math.max(0, Number(value) || 0);
 
 export default function AdminFinance() {
+  const [view, setView] = useState<"actual" | "planning">("actual");
   const { width } = useWindowDimensions();
   const desktop = adminContentWidth(width) >= 900;
   const scroll = useRef<ScrollView>(null);
   const positions = useRef<Record<string, number>>({});
-  const [vendors, setVendors] = useState("100");
+  const [vendors, setVendors] = useState("");
   const [freePct, setFreePct] = useState("60");
   const [premiumPct, setPremiumPct] = useState("40");
   const [expenses, setExpenses] = useState("");
@@ -65,8 +68,20 @@ export default function AdminFinance() {
   const go = (key: string) => scroll.current?.scrollTo({ y: positions.current[key] ?? 0, animated: true });
   const mark = (key: string) => ({ onLayout: (e: any) => { positions.current[key] = e.nativeEvent.layout.y; } });
 
+  const switcher = <View style={{ flexDirection: "row", gap: 8, padding: 16, flexWrap: "wrap", backgroundColor: "#F5F8FC" }}>
+    {([ ["actual", "Actual revenue"], ["planning", "Planning model (estimates)"] ] as const).map(([key, label]) => <Pressable key={key} accessibilityRole="tab" aria-selected={view === key} onPress={() => setView(key)} style={{ padding: 12, borderRadius: 12, backgroundColor: view === key ? "#092C68" : "#E5EAF2" }}><Text style={{ color: view === key ? "#FFFFFF" : "#092C68", fontWeight: "700" }}>{label}</Text></Pressable>)}
+  </View>;
+  if (view === "actual") return <SafeAreaView style={{ flex: 1, backgroundColor: "#F5F8FC" }} edges={["top", "left", "right"]}>
+    <AdminPageHeader title="Finance" subtitle="Actual collected revenue from Supabase" />
+    {switcher}
+    <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 1600, alignSelf: "center", padding: 16, paddingBottom: 90 }}><EquityRevenueDashboard royal /></ScrollView>
+    <AdminFooter activeTab="finance" />
+  </SafeAreaView>;
+
   return (
     <SafeAreaView style={s.page} edges={["top", "left", "right"]}>
+      {switcher}
+      <View style={{ paddingHorizontal: 16 }}><Text style={{ color: INK }}>Planning estimates only. Prices, media limits, exchange rates and costs below are calculator assumptions, not current plans, collected revenue or measured Cloudinary usage.</Text></View>
       <View style={s.blueGlow} /><View style={s.pinkGlow} /><View style={s.orangeGlow} />
       <ScrollView ref={scroll} stickyHeaderIndices={[0]} contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
         <View style={s.navWrap}>
@@ -103,7 +118,7 @@ export default function AdminFinance() {
           <Glass soft style={s.pill}><Text style={s.eyebrow}>RoyalLagn Vendors · Subscription & Media Economics</Text></Glass>
           <Text style={[s.heroTitle,!desktop&&s.heroTitleMobile]}>Predictable revenue, <Text style={s.purple}>controlled costs.</Text></Text>
           <Text style={[s.heroCopy,!desktop&&s.heroCopyMobile]}>
-            Redesigned 2-tier subscription architecture: Free (15 photos) and Premium (50 photos at ₹299/mo). Clean storage economics with high margins.
+            Hypothetical two-tier scenario. All figures below are assumptions for this calculator and do not change actual reporting.
           </Text>
           <View style={s.three}>
             {[

@@ -391,3 +391,17 @@ The smoke runner covers profile propagation, subscriptions, packages, contacts, 
 ## 17. Change process
 
 Architecture changes require updates to this file and any impacted SRS requirement IDs. New global state, styling systems, backend providers, auth models, payment paths, media paths, or native source-of-truth changes require explicit approval. Do not create a competing architecture document.
+
+### Combined equity revenue reporting
+
+The admin dashboard’s Equity Split & Revenue section reads subscription, online booking-fee and featured-listing receipts through `AdminRevenueService`. Its source tabs share IST reporting periods; source selection changes inspection/charts, while every holder’s allocation always uses the combined net of all three sources. Offline vendor receipts, package totals, pending attempts and unverified subscription payments are excluded.
+
+Gross collections are actual paid amounts after checkout discounts. Net for equity subtracts recorded completed refunds, outstanding booking-refund reserves, referral allocation, and actual gateway fees. Razorpay’s fee already includes its GST, so the informational tax field is not deducted again. Unknown fees/refund amounts/date fallbacks mark the calculation provisional. These are receipt-date cohorts with latest recorded deductions, before operating expenses and company taxes; they do not replace the Finance ledger or initiate bank payouts. Negative combined net produces a zero allocation base.
+
+The existing saved equity RPC and administrator RLS remain the authority for membership/percentages. An exact 100% split with up to four decimals is required; largest-remainder allocation conserves every paise across holders. Unsaved edits are labelled previews and cannot be exported. The Excel report includes all sources even when a source tab is selected. Realtime subscriptions cover each contributing table.
+
+Migration `20261128045201_revenue_gateway_costs.sql` adds nullable gateway-fee/tax reporting columns to bookings and featured payments. Verified callbacks and signed webhook events store only provider-supplied costs; historical unknowns are not backfilled with estimates. Featured refund metadata records cumulative amounts by refund ID to preserve partial-refund accuracy and replay idempotency. No payment/refund API was invoked during reporting validation.
+
+### Admin financial refresh and reporting boundaries
+
+Admin overview, revenue, subscriptions and booking/refund queues use `services/adminRealtime.ts` to reconcile authoritative reads after database events, reconnect/resume/focus and a 60-second fallback. Migration `20261128051927_admin_revenue_realtime_links.sql` publishes the previously missing tables while preserving grants/RLS. Current subscription workload uses `admin_subscription_metrics`, not legacy subscription rows. Payment/booking lists paginate and fail visibly rather than producing partial/zero financial totals. Finance navigation defaults to the existing combined receipt/equity reporting; its retained hypothetical calculator is an explicitly separate estimates view. Manual refund recording requires an external completed transaction reference and does not call the gateway. Legacy Finance ledger modules automatically sync subscriptions only and must not be confused with the combined all-source receipt report.

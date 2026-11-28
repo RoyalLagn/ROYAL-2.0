@@ -118,6 +118,14 @@ Deno.serve(async (request) => {
             });
             if(finalizeError) throw finalizeError;
             if(!finalized?.success) throw new Error("Booking payment finalization was not confirmed");
+            const costs = {
+              ...(Number.isSafeInteger(paymentEntity.fee) && paymentEntity.fee >= 0 ? { gateway_fee_minor: paymentEntity.fee } : {}),
+              ...(Number.isSafeInteger(paymentEntity.tax) && paymentEntity.tax >= 0 ? { gateway_tax_minor: paymentEntity.tax } : {}),
+            };
+            if(Object.keys(costs).length) {
+              const {error:costError}=await admin.from("vendor_bookings").update(costs).eq("id",booking.id).eq("razorpay_payment_id",paymentEntity.id);
+              if(costError) throw costError;
+            }
           } else if (eventType === "payment.failed") {
             const {error:failedError}=await admin.from("vendor_bookings").update({payment_status:"failed"})
               .eq("id",booking.id).eq("booking_status","pending_payment").in("payment_status",["pending","failed"]);
@@ -146,6 +154,14 @@ Deno.serve(async (request) => {
         await admin.from("featured_vendor_payments").update({ payment_status: "captured", razorpay_payment_id: paymentEntity.id,
           payment_method: paymentEntity.method ?? null, paid_at: paymentEntity.created_at ? new Date(Number(paymentEntity.created_at) * 1000).toISOString() : new Date().toISOString() })
           .eq("id", featured.id).in("payment_status", ["created", "pending", "authorized", "captured", "failed"]);
+        const featuredCosts = {
+          ...(Number.isSafeInteger(paymentEntity.fee) && paymentEntity.fee >= 0 ? { gateway_fee_minor: paymentEntity.fee } : {}),
+          ...(Number.isSafeInteger(paymentEntity.tax) && paymentEntity.tax >= 0 ? { gateway_tax_minor: paymentEntity.tax } : {}),
+        };
+        if(Object.keys(featuredCosts).length) {
+          const {error:costError}=await admin.from("featured_vendor_payments").update(featuredCosts).eq("id",featured.id).eq("razorpay_payment_id",paymentEntity.id);
+          if(costError) throw costError;
+        }
         const { error: activationError } = await admin.rpc("activate_verified_featured_payment", {
           target_payment_id: featured.id, verified_payment_id: paymentEntity.id, verified_method: paymentEntity.method ?? null,
         });
@@ -164,8 +180,22 @@ Deno.serve(async (request) => {
           .eq("id", featured.placement_id).eq("status", "reserved");
       } else if (eventType === "refund.processed") {
         if (!refundEntity?.id || refundEntity.payment_id !== featured.razorpay_payment_id) throw new Error("Featured refund does not match the verified payment");
-        await admin.from("featured_vendor_payments").update({ payment_status: "refunded", metadata: { ...(featured.metadata ?? {}), latest_refund_id: refundEntity.id } }).eq("id", featured.id);
-        await admin.from("featured_vendor_placements").update({ status: "cancelled", ends_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", featured.placement_id);
+        const refundMinor = Number(refundEntity.amount);
+        if (!Number.isSafeInteger(refundMinor) || refundMinor <= 0 || refundMinor > Number(featured.amount_minor)) throw new Error("Invalid featured refund amount");
+        const metadata = featured.metadata ?? {};
+        const base = Number(metadata.refund_base_minor ?? (metadata.refund_amounts_minor ? 0 : metadata.refunded_amount_minor ?? 0));
+        const amounts = { ...(metadata.refund_amounts_minor ?? {}), [refundEntity.id]: refundMinor };
+        const total = Math.min(Number(featured.amount_minor), base + Object.values(amounts).reduce<number>((sum, amount) => sum + Number(amount), 0));
+        const full = total >= Number(featured.amount_minor);
+        const {error:refundSaveError}=await admin.from("featured_vendor_payments").update({
+          payment_status: full ? "refunded" : featured.payment_status,
+          metadata: {...metadata,refund_base_minor:base,refund_amounts_minor:amounts,refunded_amount_minor:total,latest_refund_id:refundEntity.id},
+        }).eq("id",featured.id);
+        if(refundSaveError) throw refundSaveError;
+        if(full) {
+          const {error:placementError}=await admin.from("featured_vendor_placements").update({status:"cancelled",ends_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",featured.placement_id);
+          if(placementError) throw placementError;
+        }
       }
       await admin.from("subscription_webhook_events").update({ processing_status: "processed", processed_at: new Date().toISOString() }).eq("id", eventRowId);
       return json({ received: true, product: "featured_placement" });
@@ -187,6 +217,13 @@ Deno.serve(async (request) => {
       // show "Unavailable" instead of a fabricated figure.
       const gatewayFeeMinor = typeof paymentEntity.fee === "number" ? paymentEntity.fee : null;
       const gatewayTaxMinor = typeof paymentEntity.tax === "number" ? paymentEntity.tax : null;
+      if (payment.payment_status === "verified" && (gatewayFeeMinor !== null || gatewayTaxMinor !== null)) {
+        const {error:costError}=await admin.from("subscription_payments").update({
+          ...(gatewayFeeMinor !== null ? {gateway_fee_minor:gatewayFeeMinor} : {}),
+          ...(gatewayTaxMinor !== null ? {gateway_tax_minor:gatewayTaxMinor} : {}),
+        }).eq("id",payment.id).eq("razorpay_payment_id",paymentEntity.id);
+        if(costError) throw costError;
+      }
       if (payment.payment_status !== "verified") {
         const paidAt = paymentEntity.created_at
           ? new Date(Number(paymentEntity.created_at) * 1000).toISOString()

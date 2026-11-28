@@ -1,3 +1,4 @@
+import { subscribeAdminTables } from "@/services/adminRealtime";
 import { supabase } from "@/services/supabase";
 import {
   calculateBookingFinancials as calcFinancials,
@@ -942,30 +943,32 @@ export const VendorBookingService = {
    * Admin: Lists all bookings
    */
   async listAllBookingsForAdmin(): Promise<VendorBooking[]> {
-    const { data, error } = await supabase.from("vendor_bookings")
-      .select("*, vendors(id, business_name, contact_phone, logo_url, city, slug)")
-      .order("created_at", { ascending: false });
-    if (error) throw error;
-    return (data ?? []).map(mapDbBooking);
+    const rows: VendorBooking[] = [];
+    const pageSize = 500;
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await supabase.from("vendor_bookings")
+        .select("*, vendors(id, business_name, contact_phone, logo_url, city, slug)")
+        .order("created_at", { ascending: false }).order("id").range(from, from + pageSize - 1);
+      if (error) throw error;
+      rows.push(...(data ?? []).map(mapDbBooking));
+      if ((data ?? []).length < pageSize) return rows;
+    }
   },
 
   /**
    * Admin: Lists all refund requests from booking_refund_requests
    */
   async listAdminRefundRequests(): Promise<any[]> {
-    try {
-      const { data, error } = await supabase
-        .from("booking_refund_requests")
-        .select("*, vendor_bookings(*)")
-        .order("created_at", { ascending: false });
-
-      if (!error && Array.isArray(data)) {
-        return data;
-      }
-    } catch {
-      // fallback
+    const rows: any[] = [];
+    const pageSize = 500;
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await supabase.from("booking_refund_requests")
+        .select("*, vendor_bookings(*)").order("created_at", { ascending: false }).order("id")
+        .range(from, from + pageSize - 1);
+      if (error) throw error;
+      rows.push(...(data ?? []));
+      if ((data ?? []).length < pageSize) return rows;
     }
-    return [];
   },
 
   /**
@@ -975,6 +978,7 @@ export const VendorBookingService = {
     onChange: () => void,
     filter?: { vendorId?: string; customerId?: string }
   ): () => void {
+    if (!filter) return subscribeAdminTables("admin-bookings", ["vendor_bookings", "booking_refund_requests", "vendors"], onChange);
     const channelName = `bookings-rt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const channel = supabase
       .channel(channelName)
@@ -1066,7 +1070,7 @@ function mapDbBooking(row: any): VendorBooking {
     source: (row.source || "online") as BookingSource,
     rejection_reason: row.rejection_reason || null,
     refund_status: row.refund_status || null,
-    refund_amount: row.refund_amount != null ? Number(row.refund_amount) : (row.booking_status?.startsWith("cancel") ? advance : null),
+    refund_amount: row.refund_amount != null ? Number(row.refund_amount) : null,
     refunded_at: row.refunded_at || null,
     refund_notes: row.refund_notes || null,
     referral_code: row.referral_code || null,

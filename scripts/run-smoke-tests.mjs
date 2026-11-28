@@ -4,6 +4,9 @@
 import { spawnSync } from "node:child_process";
 
 const CHECKS = [
+  { name: "admin-data-integrity", script: "scripts/test-admin-data-integrity.mjs", strip: false },
+  { name: "revenue-provider-costs", script: "scripts/test-revenue-provider-costs.mjs", strip: false },
+  { name: "admin-revenue", script: "scripts/test-admin-revenue.mjs", strip: true },
   { name: "profile-smoke", script: "scripts/smoke-profile-propagation.mjs", strip: false },
   { name: "subscriptions", script: "scripts/test-subscription-domain.mjs", strip: true },
   { name: "razorpay-credentials", script: "scripts/test-razorpay-credentials.mjs", strip: true },

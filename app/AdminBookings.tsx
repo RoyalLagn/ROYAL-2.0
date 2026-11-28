@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { collectedBookingFee, hasCollectedBookingPayment } from "@/lib/adminBookingMetrics";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -101,6 +102,8 @@ export default function AdminBookings() {
   const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
   const [bookings, setBookings] = useState<VendorBooking[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const loadSequence = useRef(0);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -120,27 +123,29 @@ export default function AdminBookings() {
   const [selectedDetailsBookingRef, setSelectedDetailsBookingRef] = useState<string | null>(null);
 
   const loadData = useCallback(async (isRefresh = false) => {
+    const sequence = ++loadSequence.current;
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
     try {
       const list = await VendorBookingService.listAllBookingsForAdmin();
-      setBookings(list);
-    } catch (err) {
-      console.warn("Failed to load admin bookings:", err);
+      if (sequence !== loadSequence.current) return;
+      setBookings(list); setLoadError(null);
+    } catch {
+      if (sequence === loadSequence.current) setLoadError("Unable to load current bookings. Retry to see accurate records and totals.");
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (sequence === loadSequence.current) { setLoading(false); setRefreshing(false); }
     }
   }, []);
 
+  const invalidateLoad = useCallback(() => { loadSequence.current++; }, []);
   useEffect(() => {
     void loadData();
     // Realtime subscription: updates whenever a customer books or vendor responds
     const unsubscribe = VendorBookingService.subscribeToBookings(() => {
       void loadData(true);
     });
-    return unsubscribe;
-  }, [loadData]);
+    return () => { invalidateLoad(); unsubscribe(); };
+  }, [invalidateLoad, loadData]);
 
   // Tab categorization
   const isAdminPending = (b: VendorBooking) =>
@@ -192,7 +197,8 @@ export default function AdminBookings() {
     for (const b of bookings) {
       if (!isCancelled(b)) {
         totalGross += Number(b.total_amount || 0);
-        const fee = Number(b.booking_fee_amount ?? b.advance_amount ?? 0);
+        if (!hasCollectedBookingPayment(b)) continue;
+        const fee = collectedBookingFee(b);
         totalFeesCollected += fee;
 
         if (b.referral_commission_amount != null) {
@@ -535,7 +541,7 @@ export default function AdminBookings() {
                 </View>
                 <View style={styles.referralMetricDivider} />
                 <View style={styles.referralMetric}>
-                  <Text style={styles.referralMetricLabel}>RoyalLagn Cut</Text>
+                  <Text style={styles.referralMetricLabel}>RoyalLagn Cut Before Gateway Fees</Text>
                   <Text style={[styles.referralMetricValue, { color: "#B45309" }]}>
                     {money(royalCut)}
                   </Text>
@@ -747,7 +753,7 @@ export default function AdminBookings() {
             </View>
             <View>
               <Text style={styles.kpiLabel}>Gross Booking Volume</Text>
-              <Text style={styles.kpiValue}>{money(financials.totalGross)}</Text>
+              <Text style={styles.kpiValue}>{loadError || loading ? "—" : money(financials.totalGross)}</Text>
             </View>
           </View>
 
@@ -756,8 +762,8 @@ export default function AdminBookings() {
               <Wallet size={18} color={royalAdmin.amber} />
             </View>
             <View>
-              <Text style={styles.kpiLabel}>Booking Fees Collected</Text>
-              <Text style={styles.kpiValue}>{money(financials.totalFeesCollected)}</Text>
+              <Text style={styles.kpiLabel}>Fees on Active Paid Bookings</Text>
+              <Text style={styles.kpiValue}>{loadError || loading ? "—" : money(financials.totalFeesCollected)}</Text>
             </View>
           </View>
 
@@ -767,7 +773,7 @@ export default function AdminBookings() {
             </View>
             <View>
               <Text style={styles.kpiLabel}>Referral Rewards</Text>
-              <Text style={styles.kpiValue}>{money(financials.totalReferral)}</Text>
+              <Text style={styles.kpiValue}>{loadError || loading ? "—" : money(financials.totalReferral)}</Text>
             </View>
           </View>
 
@@ -776,8 +782,8 @@ export default function AdminBookings() {
               <IndianRupee size={18} color="#BE185D" />
             </View>
             <View>
-              <Text style={styles.kpiLabel}>RoyalLagn Cut</Text>
-              <Text style={[styles.kpiValue, { color: "#BE185D" }]}>{money(financials.totalRoyallagn)}</Text>
+              <Text style={styles.kpiLabel}>RoyalLagn Cut Before Gateway Fees</Text>
+              <Text style={[styles.kpiValue, { color: "#BE185D" }]}>{loadError || loading ? "—" : money(financials.totalRoyallagn)}</Text>
             </View>
           </View>
         </View>
@@ -802,7 +808,7 @@ export default function AdminBookings() {
             </Text>
             <View style={[styles.tabBadge, activeTab === "admin_pending" ? styles.tabBadgeActiveAmber : styles.tabBadgeInactive]}>
               <Text style={[styles.tabBadgeText, activeTab === "admin_pending" && styles.tabBadgeTextActiveAmber]}>
-                {counts.admin_pending}
+                {loadError || loading ? "—" : counts.admin_pending}
               </Text>
             </View>
           </Pressable>
@@ -820,7 +826,7 @@ export default function AdminBookings() {
             </Text>
             <View style={[styles.tabBadge, activeTab === "vendor_pending" ? styles.tabBadgeActiveAmber : styles.tabBadgeInactive]}>
               <Text style={[styles.tabBadgeText, activeTab === "vendor_pending" && styles.tabBadgeTextActiveAmber]}>
-                {counts.vendor_pending}
+                {loadError || loading ? "—" : counts.vendor_pending}
               </Text>
             </View>
           </Pressable>
@@ -838,7 +844,7 @@ export default function AdminBookings() {
             </Text>
             <View style={[styles.tabBadge, activeTab === "confirmed" ? styles.tabBadgeActiveGreen : styles.tabBadgeInactive]}>
               <Text style={[styles.tabBadgeText, activeTab === "confirmed" && styles.tabBadgeTextActiveGreen]}>
-                {counts.confirmed}
+                {loadError || loading ? "—" : counts.confirmed}
               </Text>
             </View>
           </Pressable>
@@ -856,7 +862,7 @@ export default function AdminBookings() {
             </Text>
             <View style={[styles.tabBadge, activeTab === "cancelled" ? styles.tabBadgeActiveRed : styles.tabBadgeInactive]}>
               <Text style={[styles.tabBadgeText, activeTab === "cancelled" && styles.tabBadgeTextActiveRed]}>
-                {counts.cancelled}
+                {loadError || loading ? "—" : counts.cancelled}
               </Text>
             </View>
           </Pressable>
@@ -874,7 +880,7 @@ export default function AdminBookings() {
             </Text>
             <View style={[styles.tabBadge, activeTab === "refunds" ? styles.tabBadgeActiveRed : styles.tabBadgeInactive]}>
               <Text style={[styles.tabBadgeText, activeTab === "refunds" && styles.tabBadgeTextActiveRed]}>
-                {counts.refunds}
+                {loadError || loading ? "—" : counts.refunds}
               </Text>
             </View>
           </Pressable>
@@ -903,7 +909,7 @@ export default function AdminBookings() {
             <ActivityIndicator size="large" color={royalAdmin.navy} />
             <Text style={styles.loadingText}>Loading bookings...</Text>
           </View>
-        ) : (
+        ) : loadError ? (<View style={styles.centered}><Text style={styles.emptySubtitle}>{loadError}</Text><Pressable accessibilityRole="button" onPress={() => void loadData()}><Text style={styles.emptyTitle}>Retry</Text></Pressable></View>) : (
           <FlatList
             data={filteredBookings}
             keyExtractor={(item) => item.id}

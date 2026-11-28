@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { isAdminPendingBooking, isVendorPendingBooking, isConfirmedBooking, isCancelledBooking } from "@/lib/adminBookingMetrics";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   StyleSheet,
@@ -58,53 +59,48 @@ export function AdminBookingsWidget({ royal = true }: { royal?: boolean }) {
   const [activeTab, setActiveTab] = useState<TabKey>("pending");
   const [bookings, setBookings] = useState<VendorBooking[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const loadSequence = useRef(0);
 
   const loadData = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     try {
       const list = await VendorBookingService.listAllBookingsForAdmin();
+      if (sequence !== loadSequence.current) return;
       setBookings(list);
-    } catch (err) {
-      console.warn("AdminBookingsWidget load error:", err);
+      setError(null);
+    } catch {
+      if (sequence === loadSequence.current) setError("Unable to load bookings. Retry to see current counts.");
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
   }, []);
 
+  const invalidateLoad = useCallback(() => { loadSequence.current++; }, []);
   useEffect(() => {
     void loadData();
     // Realtime live subscription
     const unsubscribe = VendorBookingService.subscribeToBookings(() => {
       void loadData();
     });
-    return unsubscribe;
-  }, [loadData]);
+    return () => { invalidateLoad(); unsubscribe(); };
+  }, [invalidateLoad, loadData]);
 
-  const isPending = (b: VendorBooking) =>
-    b.booking_status === "pending_vendor_confirmation" ||
-    b.booking_status === "pending" ||
-    b.booking_status === "pending_payment";
-
-  const isConfirmed = (b: VendorBooking) =>
-    b.booking_status === "confirmed" || b.booking_status === "completed";
-
-  const isCancelled = (b: VendorBooking) =>
-    b.booking_status === "cancelled_by_vendor" ||
-    b.booking_status === "cancelled_by_customer" ||
-    b.booking_status === "cancelled";
+  const isPending = (b: VendorBooking) => isAdminPendingBooking(b) || isVendorPendingBooking(b);
 
   const counts = useMemo(
     () => ({
       pending: bookings.filter(isPending).length,
-      confirmed: bookings.filter(isConfirmed).length,
-      cancelled: bookings.filter(isCancelled).length,
+      confirmed: bookings.filter(isConfirmedBooking).length,
+      cancelled: bookings.filter(isCancelledBooking).length,
     }),
     [bookings]
   );
 
   const filteredBookings = useMemo(() => {
     if (activeTab === "pending") return bookings.filter(isPending);
-    if (activeTab === "confirmed") return bookings.filter(isConfirmed);
-    return bookings.filter(isCancelled);
+    if (activeTab === "confirmed") return bookings.filter(isConfirmedBooking);
+    return bookings.filter(isCancelledBooking);
   }, [activeTab, bookings]);
 
   const displayedList = useMemo(() => filteredBookings.slice(0, 4), [filteredBookings]);
@@ -120,16 +116,16 @@ export function AdminBookingsWidget({ royal = true }: { royal?: boolean }) {
           <View style={styles.flex}>
             <View style={styles.titleWithBadge}>
               <Text style={styles.title}>Bookings</Text>
-              {counts.pending > 0 ? (
+              {!error && counts.pending > 0 ? (
                 <View style={styles.pendingAlertBadge}>
                   <Text style={styles.pendingAlertBadgeText}>
-                    {counts.pending} NEW PENDING
+                    {error || loading ? "—" : counts.pending} NEW PENDING
                   </Text>
                 </View>
               ) : null}
             </View>
             <Text style={styles.subtitle}>
-              Which customer has sent booking to which vendor · 30% advance escrow
+              Customer and vendor bookings · Payment and confirmation status
             </Text>
           </View>
         </View>
@@ -161,7 +157,7 @@ export function AdminBookingsWidget({ royal = true }: { royal?: boolean }) {
           </Text>
           <View style={[styles.tabBadge, activeTab === "pending" ? styles.tabBadgeAmber : styles.tabBadgeMuted]}>
             <Text style={[styles.tabBadgeText, activeTab === "pending" && styles.tabBadgeTextAmber]}>
-              {counts.pending}
+              {error || loading ? "—" : counts.pending}
             </Text>
           </View>
         </Pressable>
@@ -179,7 +175,7 @@ export function AdminBookingsWidget({ royal = true }: { royal?: boolean }) {
           </Text>
           <View style={[styles.tabBadge, activeTab === "confirmed" ? styles.tabBadgeGreen : styles.tabBadgeMuted]}>
             <Text style={[styles.tabBadgeText, activeTab === "confirmed" && styles.tabBadgeTextGreen]}>
-              {counts.confirmed}
+              {error || loading ? "—" : counts.confirmed}
             </Text>
           </View>
         </Pressable>
@@ -197,7 +193,7 @@ export function AdminBookingsWidget({ royal = true }: { royal?: boolean }) {
           </Text>
           <View style={[styles.tabBadge, activeTab === "cancelled" ? styles.tabBadgeRed : styles.tabBadgeMuted]}>
             <Text style={[styles.tabBadgeText, activeTab === "cancelled" && styles.tabBadgeTextRed]}>
-              {counts.cancelled}
+              {error || loading ? "—" : counts.cancelled}
             </Text>
           </View>
         </Pressable>
@@ -209,6 +205,8 @@ export function AdminBookingsWidget({ royal = true }: { royal?: boolean }) {
           <ActivityIndicator size="small" color={royalAdmin.navy} />
           <Text style={styles.loadingText}>Loading bookings...</Text>
         </View>
+      ) : error ? (
+        <View style={styles.emptyBox}><Text style={styles.emptyText}>{error}</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry bookings" onPress={() => { setLoading(true); void loadData(); }}><Text style={styles.emptyText}>Retry</Text></Pressable></View>
       ) : displayedList.length === 0 ? (
         <View style={styles.emptyBox}>
           <Ticket size={28} color={royalAdmin.navyMuted} />
@@ -218,7 +216,7 @@ export function AdminBookingsWidget({ royal = true }: { royal?: boolean }) {
         <View style={styles.listContainer}>
           {displayedList.map((item, idx) => {
             const pending = isPending(item);
-            const confirmed = isConfirmed(item);
+            const confirmed = isConfirmedBooking(item);
 
             return (
               <View

@@ -146,3 +146,41 @@ The two prior schema migrations remain the only booking schema changes. Cleanup 
 - [Razorpay Standard Checkout integration](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps)
 - [Razorpay order retrieval and receipt filter](https://razorpay.com/docs/api/orders/fetch-all)
 - [Supabase database function security and privileges](https://supabase.com/docs/guides/database/functions)
+
+## Subsequent dashboard revenue update
+
+The Equity Split & Revenue dashboard was subsequently expanded to subscription, booking-fee and featured receipts, with combined calculated equity allocation. See `docs/ARCHITECTURE.md` for its receipt-cohort/net-revenue definition. Migration `20261128045201_revenue_gateway_costs.sql` adds nullable cost-reporting fields only. Reporting callbacks now retain provider fee/tax details; a reporting-only cost-write failure cannot undo an already persisted paid booking. Later deployed versions are `verify-booking-payment` 25, `verify-featured-placement-payment` 26 and `razorpay-webhook` 44. No old test bookings were restored and no actual payment/refund was initiated.
+
+## Admin revenue, subscriptions and realtime follow-up — 28 November 2026
+
+Scope: dashboard overview and booking widget, Equity Split & Revenue, Finance navigation, subscription management, payments/refund queues, their Supabase reads and realtime dependencies. This is not an exhaustive test of every CRM, marketing, moderation or settings action in the wider admin portal.
+
+### Findings and fixes
+
+- Ten tables used by admin listeners were absent from `supabase_realtime`: equity splits, vendor subscriptions, plans/billing options/features/feature definitions/offers/events, featured payments and account deletion requests. Applied `20261128051927_admin_revenue_realtime_links.sql`; no row data, RLS policies or grants were changed. All required publication memberships now exist.
+- Shared `subscribeAdminTables` reloads authoritative queries on database events, reconnect, native resume and web focus, with debouncing, cleanup and a 60-second reconciliation fallback. Subscription changes also watch billing options, feature permissions and offers; booking/refund queues now update together. Database events never increment money counters locally.
+- Dashboard subscription expiry used the empty legacy `subscriptions` table. It now uses the same current-subscription RPC as subscription management. Historical expired subscriptions do not incorrectly count as currently expired vendors. Current metrics: 12 active vendors (11 Free, 1 Premium), zero currently expired; three expired historical subscription rows are retained.
+- Removed silent zero fallbacks for failed booking/referral counts. Booking widgets, Bookings and Payments queues show errors and unavailable totals instead of false empty/success states. Stale subscription/revenue responses are guarded; dashboard invalidation during a request triggers reconciliation. Review averages now paginate beyond the default API row cap.
+- Subscription payment and admin booking/refund lists paginate deterministically instead of silently truncating financial totals. A later-page error rejects the result.
+- Dashboard booking tabs now recognize canonical admin/vendor pending, ACCEPTED and cancellation statuses. Collected platform fees exclude unpaid attempts, offline vendor cash and bookings without a provider payment reference. Booking volume remains a separately labelled booking-value measure; active-booking referral/platform allocation is before gateway fees.
+- Payment queues use recorded refund amounts and states, not an assumed 30% advance or cancellation-only refund eligibility. Removed the mapper's invented refund-amount fallback. The existing manual refund-recording RPC requires a completed external transaction reference; the Payments modal now collects that reference and explicitly describes recording an external refund, not initiating one. No financial action was performed during this audit.
+- `/AdminFinance` previously opened a hypothetical calculator with preset vendor counts and fixed price/cost assumptions. It now defaults to the existing actual combined-revenue component. The existing calculator remains in an explicitly separate estimates tab, starts without a vendor-count assumption and is labelled as hypothetical. It never writes actual revenue or tax records. Existing legacy Finance ledger modules are not presented as a complete all-source ledger: their automatic receipt sync covers subscriptions only.
+
+### Actual database evidence (read-only)
+
+- Five verified subscription receipts: INR 2,709.12 gross; recorded gateway fees INR 52.17; one missing fee.
+- Three featured receipts: INR 2,997 gross; all three lack recorded gateway costs. These are database-recorded receipts, not an independent reconciliation against Razorpay bank settlements or proof that historical payments were live-mode payments.
+- Zero bookings, nine subscription payment rows including failed attempts, three featured payment rows, five equity holders totalling 100%. No audit fixtures were inserted into the application database.
+- Verified subscription amounts match their existing subscription Finance ledger entries (zero missing/mismatched receipt links).
+- Admin-role SQL transaction could read the joins and RPCs used by these screens. A non-admin customer-role transaction saw zero equity/subscription-payment/featured-payment rows and received null admin metrics. This tests database authorization with scoped role claims, not an authenticated browser sign-in.
+- All required realtime tables are published and retain RLS. Security advisor findings are unchanged from before the migration: nine informational policy-free backup/legacy tables, three mutable-search-path warnings, executable SECURITY DEFINER warnings (86 anon / 202 authenticated, which require function-specific authorization review), and disabled leaked-password protection. No new security findings were introduced. These pre-existing warnings prevent claiming a blanket security certification. Advisor references: [search paths](https://supabase.com/docs/guides/database/database-linter?lint=0011_function_search_path_mutable), [executable functions](https://supabase.com/docs/guides/database/database-linter?lint=0028_anon_security_definer_function_executable), [password protection](https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection).
+
+### Validation and limits
+
+- `scripts/test-admin-data-integrity.mjs`: paid/unpaid/offline accounting, canonical statuses, real error sections, 1,201-payment pagination, later-page failure, realtime burst/reconnect/error/focus/resume/fallback/disposal passed with isolated database/transport adapters.
+- Existing booking-service failure/recovery tests and the complete credential-free smoke suite passed. TypeScript passed; lint: zero errors, 133 existing warnings.
+- Browser: existing source tabs/exact equity/Excel test passed; two additional Finance actual-data/focus-refresh/error-recovery/mobile and booking/payment error-state tests passed. All API responses/session identities in these browser tests were isolated fixtures; fixtures are not imported by production UI.
+- Web, Android and iOS Expo exports passed. This verifies bundling, not physical-device runtime/payment execution.
+- Publication/RLS configuration was checked against the deployed database. Actual cross-device authenticated WebSocket event delivery was not exercised because no signed-in admin test session was available; reconnect/fallback logic was tested through isolated transport adapters and browser focus.
+- Four historical receipts lack gateway costs: equity net must remain visibly provisional until actual provider costs are reconciled. No assumed fee was fabricated.
+- Razorpay Test Mode end-to-end verification remains blocked by the previously reported test-environment credential configuration. No real payment/refund/capture/payout was initiated. Calculated equity shares remain allocations, not bank transfers or after-tax distributable profit.
