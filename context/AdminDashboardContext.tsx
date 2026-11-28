@@ -1,3 +1,5 @@
+import { dashboardPeriod, dashboardToday, type DashboardPeriodMode, type DashboardPeriod } from "@/lib/adminDashboardPeriod";
+import type { DashboardStatistics, DashboardSection } from "@/types/adminDashboard";
 import React, {
   createContext,
   useCallback,
@@ -10,6 +12,9 @@ import { AdminDashboardService } from "@/services/adminDashboardService";
 import type { AdminDashboardSnapshot } from "@/types/adminDashboard";
 
 type Value = {
+  period: DashboardPeriod; periodMode: DashboardPeriodMode; periodDay: string;
+  setPeriodMode: (mode: DashboardPeriodMode) => void; setPeriodDay: (day: string) => void;
+  periodStatistics: DashboardSection<DashboardStatistics> | null; periodLoading: boolean;
   snapshot: AdminDashboardSnapshot | null;
   loading: boolean;
   refreshing: boolean;
@@ -19,6 +24,11 @@ type Value = {
 const AdminDashboardContext = createContext<Value | null>(null);
 
 export function AdminDashboardProvider({ children }: { children: React.ReactNode }) {
+  const [periodMode, setPeriodMode] = useState<DashboardPeriodMode>("monthly");
+  const [periodDay, setPeriodDay] = useState(dashboardToday);
+  const period = useMemo(() => dashboardPeriod(periodMode, periodDay), [periodMode, periodDay]);
+  const [periodStatistics, setPeriodStatistics] = useState<DashboardSection<DashboardStatistics> | null>(null);
+  const [periodLoading, setPeriodLoading] = useState(true);
   const [snapshot, setSnapshot] = useState<AdminDashboardSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -62,10 +72,19 @@ export function AdminDashboardProvider({ children }: { children: React.ReactNode
     };
   }, [load]);
 
+  useEffect(() => {
+    let current = true;
+    setPeriodLoading(true); setPeriodStatistics(null);
+    void AdminDashboardService.loadPeriodStatistics(period).then(result => {
+      if (current) { setPeriodStatistics(result); setPeriodLoading(false); }
+    });
+    return () => { current = false; };
+  }, [period, snapshot?.loadedAt]);
+
   const refresh = useCallback(() => load(true), [load]);
   const value = useMemo(
-    () => ({ snapshot, loading, refreshing, refresh }),
-    [loading, refresh, refreshing, snapshot],
+    () => ({ snapshot, loading, refreshing, refresh, period, periodMode, periodDay, setPeriodMode, setPeriodDay, periodStatistics, periodLoading }),
+    [loading, refresh, refreshing, snapshot, period, periodMode, periodDay, periodStatistics, periodLoading],
   );
   return <AdminDashboardContext.Provider value={value}>{children}</AdminDashboardContext.Provider>;
 }

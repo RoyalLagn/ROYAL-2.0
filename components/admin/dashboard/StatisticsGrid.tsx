@@ -24,22 +24,22 @@ type MetricDefinition = {
 };
 
 const platformMetrics: MetricDefinition[] = [
-  { key: "publicUsers", label: "Public users", compactLabel: "Users", icon: Users, route: "/AdminUsers", supportingText: (s) => `${s.todayPublicRegistrations.toLocaleString()} joined today` },
-  { key: "totalVendors", label: "Vendors", icon: Building2, route: "/vendors-admin-listing", supportingText: (s) => `${s.todayVendorRegistrations.toLocaleString()} joined today` },
+  { key: "publicUsers", label: "Public users", compactLabel: "Users", icon: Users, route: "/AdminUsers", supportingText: (s) => `${s.todayPublicRegistrations.toLocaleString()} joined in period` },
+  { key: "totalVendors", label: "Vendors", icon: Building2, route: "/vendors-admin-listing", supportingText: (s) => `${s.todayVendorRegistrations.toLocaleString()} joined in period` },
   { key: "categories", label: "Categories", icon: Folder, route: "/AdminCategories", supportingText: () => "Total categories" },
-  { key: "reviews", label: "Reviews", icon: MessageSquare, route: "/AdminReviews", supportingText: (s) => `${s.todayReviews.toLocaleString()} added today` },
-  { key: "averageRating", label: "Average rating", compactLabel: "Avg. rating", icon: Star, route: "/AdminReviews", supportingText: () => "Across all reviews" },
+  { key: "reviews", label: "Reviews", icon: MessageSquare, route: "/AdminReviews", supportingText: (s) => `${s.todayReviews.toLocaleString()} added in period` },
+  { key: "averageRating", label: "Average rating", compactLabel: "Avg. rating", icon: Star, route: "/AdminReviews", supportingText: () => "Reviews in selected period" },
 ];
 
 const workflowMetrics: MetricDefinition[] = [
   { key: "pendingApplications", label: "Pending review", icon: Clock3, route: "/VendorApplications", tone: "warning", supportingText: () => "Awaiting a decision" },
-  { key: "todayApprovals", label: "Approved today", icon: CheckCircle2, route: "/vendors-admin-listing", tone: "success", supportingText: () => "Vendor applications" },
-  { key: "todayRejections", label: "Rejected today", icon: XCircle, route: "/VendorApplications", tone: "danger", supportingText: () => "Vendor applications" },
+  { key: "todayApprovals", label: "Approved in period", icon: CheckCircle2, route: "/vendors-admin-listing", tone: "success", supportingText: () => "Vendor applications" },
+  { key: "todayRejections", label: "Rejected in period", icon: XCircle, route: "/VendorApplications", tone: "danger", supportingText: () => "Vendor applications" },
 ];
 
 const growthMetrics: MetricDefinition[] = [
-  { key: "todayPublicRegistrations", label: "New users", icon: UserPlus, route: "/AdminUsers", tone: "success", supportingText: () => "Registered today" },
-  { key: "todayVendorRegistrations", label: "New vendors", icon: Building2, route: "/VendorApplications", tone: "success", supportingText: () => "Registered today" },
+  { key: "todayPublicRegistrations", label: "New users", icon: UserPlus, route: "/AdminUsers", tone: "success", supportingText: () => "Registered in period" },
+  { key: "todayVendorRegistrations", label: "New vendors", icon: Building2, route: "/VendorApplications", tone: "success", supportingText: () => "Registered in period" },
 ];
 
 const toneStyles = {
@@ -74,7 +74,7 @@ function MetricTile({ definition, statistics, royal }: { definition: MetricDefin
   // The 2-column phone grid gives each tile far less width than the tablet/
   // desktop grid, so the fixed-size icon and single-line supporting text
   // that work at those widths were clipping phrases like "Across all
-  // reviews" or "Registered today" mid-word. A smaller icon reclaims a
+  // reviews" or "Registered in period" mid-word. A smaller icon reclaims a
   // little width, and letting that one line wrap to 2 shows the same text
   // in full instead of truncating it.
   const compactIcon = responsive.isPhone;

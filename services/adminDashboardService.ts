@@ -1,3 +1,4 @@
+import type { DashboardPeriod } from "@/lib/adminDashboardPeriod";
 import { revenueDateKey } from "@/lib/adminRevenue";
 import { supabase } from "@/services/supabase";
 import { subscribeAdminTables } from "@/services/adminRealtime";
@@ -36,18 +37,22 @@ async function count(
   return result.count ?? 0;
 }
 
-async function loadRatings(): Promise<{ rating: number }[]> {
+async function loadRatings(period?: DashboardPeriod): Promise<{ rating: number }[]> {
   const rows: { rating: number }[] = [];
   for (let from = 0; ; from += 500) {
-    const { data, error } = await supabase.from("reviews").select("rating").order("id").range(from, from + 499);
+    let query = supabase.from("reviews").select("rating").order("id").range(from, from + 499);
+    if (period) query = query.gte("created_at", period.start.toISOString()).lt("created_at", period.endExclusive.toISOString());
+    const { data, error } = await query;
     if (error) throw error;
     rows.push(...(data ?? []));
     if ((data ?? []).length < 500) return rows;
   }
 }
 
-async function loadStatistics(): Promise<DashboardStatistics> {
-  const today = startOfToday();
+async function loadStatistics(period?: DashboardPeriod): Promise<DashboardStatistics> {
+  const today = period?.start.toISOString() ?? startOfToday();
+  const during = (q: any, column = "created_at") => period ? q.gte(column, today).lt(column, period.endExclusive.toISOString()) : q.gte(column, today);
+  const scoped = (q: any) => period ? during(q) : q;
   const [
     publicUsers,
     totalVendors,
@@ -71,8 +76,8 @@ async function loadStatistics(): Promise<DashboardStatistics> {
     pendingReferralVerifications,
     pendingReferralWithdrawals,
   ] = await Promise.all([
-    count("profiles", (q) => q.eq("role", "public_user")),
-    count("vendors"),
+    count("profiles", (q) => scoped(q.eq("role", "public_user"))),
+    count("vendors", scoped),
     count("vendor_applications", (q) => q.eq("status", "pending")),
     count("account_deletion_requests", (q) =>
       q.eq("account_type", "vendor").in("status", ["pending", "verified", "processing"]),
@@ -80,14 +85,14 @@ async function loadStatistics(): Promise<DashboardStatistics> {
     count("vendors", (q) => q.eq("is_verified", true)),
     count("vendor_applications", (q) => q.eq("status", "rejected")),
     count("categories"),
-    count("reviews"),
-    loadRatings(),
-    count("profiles", (q) => q.eq("role", "public_user").gte("created_at", today)),
-    count("profiles", (q) => q.eq("role", "vendor").gte("created_at", today)),
-    count("vendor_applications", (q) => q.gte("submitted_at", today)),
-    count("vendor_applications", (q) => q.eq("status", "approved").gte("reviewed_at", today)),
-    count("vendor_applications", (q) => q.eq("status", "rejected").gte("reviewed_at", today)),
-    count("reviews", (q) => q.gte("created_at", today)),
+    count("reviews", scoped),
+    loadRatings(period),
+    count("profiles", (q) => during(q.eq("role", "public_user"))),
+    count("profiles", (q) => during(q.eq("role", "vendor"))),
+    count("vendor_applications", (q) => during(q, "submitted_at")),
+    count("vendor_applications", (q) => during(q.eq("status", "approved"), "reviewed_at")),
+    count("vendor_applications", (q) => during(q.eq("status", "rejected"), "reviewed_at")),
+    count("reviews", (q) => during(q)),
     count("vendors", (q) => q.or("description.is.null,logo_url.is.null")),
     supabase.rpc("admin_subscription_metrics").then(({ data, error }) => {
       if (error || !data) throw error || new Error("Subscription metrics unavailable.");
@@ -266,6 +271,7 @@ async function fetchSnapshot(): Promise<AdminDashboardSnapshot> {
 }
 
 export const AdminDashboardService = {
+  loadPeriodStatistics: (period: DashboardPeriod) => section(() => loadStatistics(period)),
   async load(force = false) {
     if (!force && cache && Date.now() - cache.loadedAt < CACHE_TTL) return cache;
     if (request) return request;

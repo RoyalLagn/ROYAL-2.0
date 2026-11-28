@@ -434,3 +434,10 @@ Migration `20261128092832_booking_link_referral_policy.sql` preserves existing b
 `/HowToUse` and `/VendorVideoGuide` load distinct `video_guides` configuration. Floating shortcuts select the appropriate audience; Admin Help manages titles and HTTPS video URLs. Unconfigured guides explicitly display an unpublished state. URLs are validated and normalized for YouTube, Vimeo or direct video sources; videos do not autoplay.
 
 Admin Bookings uses a single SectionList with sticky status tabs. Its summary distinguishes quoted platform fees from verified collections, completed refunds and referral allocation. Vendor service value is excluded from admin revenue.
+
+
+### Admin dashboard period and booking-fee terminology
+
+The dashboard top selector shares an IST daily/monthly/calendar-year period between entry-date booking counts, registration/review statistics and payment-receipt-date equity revenue. It supports selecting a calendar date for any period. Categories and the explicitly current Pending Tasks queue remain live rather than historical snapshots. Period statistics use bounded database queries, ratings pagination retains the same bounds, and stale period requests cannot overwrite the current selection. The standalone equity component retains its existing advanced filters outside this dashboard.
+
+Online bookings use the commission slab booking fee, never a fixed 30% advance. Legacy client fallback and transaction summary percentage assumptions were removed; recorded offline received amounts are preserved. The platform fee is not vendor cash inflow, and unpaid online fees are not labelled received. Existing historical database amounts are not rewritten.

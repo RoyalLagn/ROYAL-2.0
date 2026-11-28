@@ -1,3 +1,4 @@
+import { DashboardPeriodSelector } from "@/components/admin/dashboard/DashboardPeriodSelector";
 import React from "react";
 import { Pressable, RefreshControl, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -20,10 +21,10 @@ import { useAppTheme } from "@/components/ThemeProvider";
 
 function DashboardContent() {
   const router = useRouter();
-  const { snapshot, loading, refreshing, refresh } = useAdminDashboard();
+  const { snapshot, loading, refreshing, refresh, period, periodStatistics, periodLoading } = useAdminDashboard();
   const { colorScheme } = useAppTheme();
   const { width } = useWindowDimensions();
-  const statistics = snapshot?.statistics.data;
+  const statistics = periodStatistics?.data;
   const desktop = width >= 1120;
   const updatedAt = snapshot?.loadedAt ?? Date.now();
   const royal = colorScheme !== "dark";
@@ -40,6 +41,7 @@ function DashboardContent() {
         <DashboardHeader royal={royal} refreshing={refreshing} onRefresh={() => void refresh()} />
 
         <ResponsiveContainer style={{ maxWidth: 1600, alignSelf: "center" }}>
+          <ResponsiveSection><DashboardPeriodSelector /></ResponsiveSection>
           {/* Team Portal Quick Access Banner */}
           <ResponsiveSection>
             <Pressable
@@ -69,7 +71,7 @@ function DashboardContent() {
           </ResponsiveSection>
 
           <ResponsiveSection>
-            <DashboardWidget royal={royal} title="Platform Overview" subtitle={`Live platform workload · Updated ${new Date(updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`} icon={LayoutGrid} loading={loading && !snapshot} error={snapshot?.statistics.error} onRefresh={() => void refresh()}>
+            <DashboardWidget royal={royal} title="Platform Overview" subtitle={`${period.label} · Updated ${new Date(updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`} icon={LayoutGrid} loading={periodLoading} error={periodStatistics?.error} onRefresh={() => void refresh()}>
               {statistics ? <StatisticsGrid statistics={statistics} royal={royal} /> : <DashboardEmpty message="Statistics are currently unavailable." />}
             </DashboardWidget>
           </ResponsiveSection>
@@ -78,7 +80,7 @@ function DashboardContent() {
             <View style={desktop ? { flex: 1, minWidth: 0 } : undefined}>
               <ResponsiveSection>
                 <DashboardWidget royal={royal} title="Pending Tasks" subtitle="Current administrator workload" icon={ListTodo} loading={loading && !snapshot} error={snapshot?.statistics.error || snapshot?.health.error} onRefresh={() => void refresh()}>
-                  {statistics ? <PendingTasks statistics={statistics} royal={royal} /> : <DashboardEmpty message="Tasks are unavailable." />}
+                  {snapshot?.statistics.data ? <PendingTasks statistics={snapshot.statistics.data} royal={royal} /> : <DashboardEmpty message="Tasks are unavailable." />}
                 </DashboardWidget>
               </ResponsiveSection>
             </View>
@@ -86,7 +88,7 @@ function DashboardContent() {
           </View>
 
           <ResponsiveSection style={{ zIndex: 10 }}>
-            <EquityRevenueDashboard royal={royal} />
+            <EquityRevenueDashboard royal={royal} dashboardPeriod={period} />
           </ResponsiveSection>
         </ResponsiveContainer>
       </ScrollView>

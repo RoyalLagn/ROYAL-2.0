@@ -4,6 +4,7 @@
 import { spawnSync } from "node:child_process";
 
 const CHECKS = [
+  { name: "admin-period-commission", script: "scripts/test-admin-period-commission.mjs", strip: false },
   { name: "expenses-guides-admin-revenue", script: "scripts/test-expenses-guides-admin-revenue.mjs", strip: false },
   { name: "booking-referral-location", script: "scripts/test-booking-referral-location.mjs", strip: false },
   { name: "vendor-reporting", script: "scripts/test-vendor-reporting.mjs", strip: true },

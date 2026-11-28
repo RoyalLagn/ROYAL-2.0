@@ -1,3 +1,4 @@
+import type { DashboardPeriod } from "@/lib/adminDashboardPeriod";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { AlertTriangle, CheckCircle2, Download, IndianRupee, Plus, RefreshCw, Trash2 } from "lucide-react-native";
@@ -16,7 +17,7 @@ type DraftMember = { key: string; id?: string; name: string; percentage: string 
 type Period = { start: Date; endExclusive: Date; label: string; error?: string };
 const PINK = adminPalette.brand;
 
-export function EquityRevenueDashboard({ royal = false }: { royal?: boolean }) {
+export function EquityRevenueDashboard({ royal = false, dashboardPeriod }: { royal?: boolean; dashboardPeriod?: DashboardPeriod }) {
   const now = new Date();
   const currentMonth = monthKey(now);
   const previousMonth = new Date(Date.UTC(Number(currentMonth.slice(0,4)),Number(currentMonth.slice(5,7))-2,1)).toISOString().slice(0,7);
@@ -41,7 +42,7 @@ export function EquityRevenueDashboard({ royal = false }: { royal?: boolean }) {
   const { width } = useWindowDimensions();
   useEffect(() => { dirtyRef.current = dirty; }, [dirty]);
 
-  const period = useMemo(() => resolvePeriod(mode, { month, year, fromMonth, toMonth, fromDate, toDate }), [fromDate, fromMonth, mode, month, toDate, toMonth, year]);
+  const period: Period = useMemo(() => dashboardPeriod ?? resolvePeriod(mode, { month, year, fromMonth, toMonth, fromDate, toDate }), [dashboardPeriod, fromDate, fromMonth, mode, month, toDate, toMonth, year]);
   const compareRangeA = useMemo(() => monthRange(compareA), [compareA]);
   const compareRangeB = useMemo(() => monthRange(compareB), [compareB]);
   const windowRange = useMemo(() => {
@@ -133,7 +134,7 @@ export function EquityRevenueDashboard({ royal = false }: { royal?: boolean }) {
 
   return <DashboardWidget royal={royal} title="Equity Split & Revenue" subtitle="Subscription, booking commission and featured revenue with combined equity allocation" icon={IndianRupee} onRefresh={() => void load()} allowOverflow>
     <View style={royal ? royalAdminThemeVars : undefined}>
-    <PeriodFilters mode={mode} setMode={setMode} values={{ month, year, fromMonth, toMonth, fromDate, toDate }} setters={{ setMonth, setYear, setFromMonth, setToMonth, setFromDate, setToDate }} error={period.error} onRefresh={() => { setLoading(true); void load(); }} />
+    {dashboardPeriod ? <Text className="text-muted-foreground text-xs">Dashboard period: {period.label} · IST receipt dates</Text> : <PeriodFilters mode={mode} setMode={setMode} values={{ month, year, fromMonth, toMonth, fromDate, toDate }} setters={{ setMonth, setYear, setFromMonth, setToMonth, setFromDate, setToDate }} error={period.error} onRefresh={() => { setLoading(true); void load(); }} />}
     {loading ? <AdminLoadingState label="Loading revenue records…" /> : error ? <AdminErrorState message={error} onRetry={() => { setLoading(true); void load(); }} /> : <>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 16 }} accessibilityRole="tablist">
         {[{key:"all" as const,label:"All Revenue"},...REVENUE_SOURCES].map(tab => <Pressable key={tab.key}

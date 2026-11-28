@@ -1,3 +1,5 @@
+import { useAdminDashboard } from "@/context/AdminDashboardContext";
+import { inDashboardPeriod } from "@/lib/adminDashboardPeriod";
 import { isAdminPendingBooking, isVendorPendingBooking, isConfirmedBooking, isCancelledBooking } from "@/lib/adminBookingMetrics";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -52,6 +54,7 @@ const formatDate = (dateStr?: string | null) => {
 };
 
 export function AdminBookingsWidget({ royal = true }: { royal?: boolean }) {
+  const { period } = useAdminDashboard();
   const router = useRouter();
   const { width } = useWindowDimensions();
   const desktop = width >= 768;
@@ -86,22 +89,23 @@ export function AdminBookingsWidget({ royal = true }: { royal?: boolean }) {
     return () => { invalidateLoad(); unsubscribe(); };
   }, [invalidateLoad, loadData]);
 
+  const periodBookings = useMemo(() => bookings.filter(b => inDashboardPeriod(b.created_at, period)), [bookings, period]);
   const isPending = (b: VendorBooking) => isAdminPendingBooking(b) || isVendorPendingBooking(b);
 
   const counts = useMemo(
     () => ({
-      pending: bookings.filter(isPending).length,
-      confirmed: bookings.filter(isConfirmedBooking).length,
-      cancelled: bookings.filter(isCancelledBooking).length,
+      pending: periodBookings.filter(isPending).length,
+      confirmed: periodBookings.filter(isConfirmedBooking).length,
+      cancelled: periodBookings.filter(isCancelledBooking).length,
     }),
-    [bookings]
+    [periodBookings]
   );
 
   const filteredBookings = useMemo(() => {
-    if (activeTab === "pending") return bookings.filter(isPending);
-    if (activeTab === "confirmed") return bookings.filter(isConfirmedBooking);
-    return bookings.filter(isCancelledBooking);
-  }, [activeTab, bookings]);
+    if (activeTab === "pending") return periodBookings.filter(isPending);
+    if (activeTab === "confirmed") return periodBookings.filter(isConfirmedBooking);
+    return periodBookings.filter(isCancelledBooking);
+  }, [activeTab, periodBookings]);
 
   const displayedList = useMemo(() => filteredBookings.slice(0, 4), [filteredBookings]);
 
@@ -125,7 +129,7 @@ export function AdminBookingsWidget({ royal = true }: { royal?: boolean }) {
               ) : null}
             </View>
             <Text style={styles.subtitle}>
-              Customer and vendor bookings · Payment and confirmation status
+              Bookings entered in {period.label} · Payment and confirmation status
             </Text>
           </View>
         </View>
@@ -298,7 +302,7 @@ export function AdminBookingsWidget({ royal = true }: { royal?: boolean }) {
 
                   <View style={styles.priceColumn}>
                     <Text style={styles.priceAdvance}>
-                      30% Adv: <Text style={{ color: "#16A34A", fontWeight: "700" }}>{money(item.advance_amount)}</Text>
+                      {item.source === "offline" ? "Offline recorded payment:" : "Platform booking fee:"} <Text style={{ color: "#16A34A", fontWeight: "700" }}>{money(item.booking_fee_amount ?? item.advance_amount)}</Text>
                     </Text>
                     <Text style={styles.priceTotal}>
                       Total: {money(item.total_amount)}
