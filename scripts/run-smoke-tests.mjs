@@ -4,6 +4,9 @@
 import { spawnSync } from "node:child_process";
 
 const CHECKS = [
+  { name: "expenses-guides-admin-revenue", script: "scripts/test-expenses-guides-admin-revenue.mjs", strip: false },
+  { name: "booking-referral-location", script: "scripts/test-booking-referral-location.mjs", strip: false },
+  { name: "vendor-reporting", script: "scripts/test-vendor-reporting.mjs", strip: true },
   { name: "admin-data-integrity", script: "scripts/test-admin-data-integrity.mjs", strip: false },
   { name: "revenue-provider-costs", script: "scripts/test-revenue-provider-costs.mjs", strip: false },
   { name: "admin-revenue", script: "scripts/test-admin-revenue.mjs", strip: true },
@@ -13,7 +16,7 @@ const CHECKS = [
   { name: "booking-service-failures", script: "scripts/test-booking-service-failures.cjs", strip: false },
   { name: "checkout-platform-failures", script: "scripts/test-checkout-platform-failures.mjs", strip: false },
   { name: "razorpay-checkout-retry", script: "scripts/test-razorpay-checkout-retry.mjs", strip: false },
-  { name: "booking-edge-reliability", script: "scripts/test-booking-edge-reliability.mjs", strip: false },
+  { name: "booking-edge-reliability", script: "scripts/test-booking-edge-reliability.mjs", strip: true },
   { name: "customer-booking-isolation", script: "scripts/test-customer-booking-isolation.cjs", strip: false },
   { name: "booking-payment-handler", script: "scripts/test-booking-payment-handler.mjs", strip: false },
   { name: "packages", script: "scripts/test-package-domain.mjs", strip: true },
