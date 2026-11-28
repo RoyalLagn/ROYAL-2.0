@@ -103,7 +103,9 @@ export default function VendorCalendar() {
 
   useEffect(() => {
     void refreshBookings();
-  }, [refreshBookings]);
+    if (!data.vendor?.id) return;
+    return VendorBookingService.subscribeToBookings(() => { void refreshBookings(); void refresh(); }, { vendorId: data.vendor.id });
+  }, [data.vendor?.id, refresh, refreshBookings]);
   const [hours, setHours] = useState<VendorBusinessHourEntry[]>(defaultHours());
   const [hoursSaving, setHoursSaving] = useState(false);
   const [hoursSaved, setHoursSaved] = useState(false);
@@ -202,7 +204,7 @@ export default function VendorCalendar() {
       })
       .catch((error) => { if (active) Alert.alert("Availability not loaded", error.message); });
     return () => { active = false; };
-  }, [data.vendor?.id, month]);
+  }, [data.vendor?.id, month, vendorBookings]);
 
   const dateStatus = (date: string): AvailabilityStatus | undefined => {
     if (date < today) return undefined;

@@ -2,6 +2,7 @@ import { subscribeAdminTables } from "@/services/adminRealtime";
 import { supabase } from "@/services/supabase";
 import {
   calculateBookingFinancials as calcFinancials,
+  isPerDayPackage,
   calculateEventDays,
   getBookingFeeForAmount,
   getRefundStatusInfo,
@@ -297,9 +298,9 @@ export function calculateBookingFinancials(
   }));
 
   const days = Math.max(1, Number(daysCount) || 1);
-  const packagesTotal = pkgs.reduce((sum, p) => sum + p.price * (p.duration_label?.toLowerCase().includes("day") ? days : 1), 0);
+  const packagesTotal = pkgs.reduce((sum, p) => sum + Math.round(p.price * (isPerDayPackage(p) ? days : 1)), 0);
   const addOnsTotal = (addOns || []).reduce((sum, item) => sum + (Number(item.price) || 0), 0);
-  const totalAmount = packagesTotal + addOnsTotal;
+  const totalAmount = Math.max(0, Math.round(packagesTotal + addOnsTotal));
   const feeInfo = getBookingFeeForAmount(totalAmount);
   const bookingFee = feeInfo.fee;
   const dueAmount = Math.max(0, totalAmount - bookingFee);
@@ -352,6 +353,7 @@ export const VendorBookingService = {
     eventType: string;
     specialNotes?: string | null;
     referralCode?: string | null;
+    referralToken?: string | null;
     selectedPackageIds: string[];
     addOns?: BookingAddOn[];
     eventStartAt?: string;
@@ -862,13 +864,17 @@ export const VendorBookingService = {
    * Excludes uncompleted pending_payment checkouts.
    */
   async getVendorBookings(vendorId: string): Promise<VendorBooking[]> {
-    const { data, error } = await supabase.from("vendor_bookings")
-      .select("*, vendors(id, business_name, contact_phone, logo_url, city, slug)")
-      .eq("vendor_id", vendorId)
-      .not("booking_status", "in", '("pending_payment","ADMIN_PENDING","admin_pending","pending")')
-      .order("created_at", { ascending: false });
-    if (error) throw error;
-    return (data ?? []).map(mapDbBooking);
+    const rows: VendorBooking[] = [];
+    for (let from = 0; ; from += 500) {
+      const { data, error } = await supabase.from("vendor_bookings")
+        .select("*, vendors(id, business_name, contact_phone, logo_url, city, slug)")
+        .eq("vendor_id", vendorId)
+        .not("booking_status", "in", '("pending_payment","ADMIN_PENDING","admin_pending","pending")')
+        .order("created_at", { ascending: false }).order("id").range(from, from + 499);
+      if (error) throw error;
+      rows.push(...(data ?? []).map(mapDbBooking));
+      if ((data ?? []).length < 500) return rows;
+    }
   },
 
   /**

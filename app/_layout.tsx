@@ -1,3 +1,4 @@
+import GuideShortcut from "@/components/guides/GuideShortcut";
 import { Stack, usePathname, useRouter } from 'expo-router';
 import '@/global.css';
 import { ThemeProvider, useAppTheme } from '@/components/ThemeProvider';
@@ -242,6 +243,7 @@ export default function RootLayout() {
                                                 <AdminRouteGuard>
                                                   <VendorRouteGuard>
                                                   <AppNavigator />
+                                                  <GuideShortcut />
                                                   </VendorRouteGuard>
                                                 </AdminRouteGuard>
                                               </View>

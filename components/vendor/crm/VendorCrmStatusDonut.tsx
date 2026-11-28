@@ -1,3 +1,4 @@
+import Svg, { Circle } from "react-native-svg";
 import React from "react";
 import {
   StyleSheet,
@@ -19,13 +20,8 @@ export interface VendorCrmStatusDonutProps {
 }
 
 export default function VendorCrmStatusDonut({
-  totalCount = 42,
-  segments = [
-    { label: "Confirmed", count: 18, percentage: 43, color: "#E91E63" },
-    { label: "Pending", count: 8, percentage: 19, color: "#FBCFE8" },
-    { label: "Completed", count: 12, percentage: 29, color: "#10B981" },
-    { label: "Cancelled", count: 4, percentage: 9, color: "#9CA3AF" },
-  ],
+  totalCount = 0,
+  segments = [],
 }: VendorCrmStatusDonutProps) {
   const { colorScheme } = useAppTheme();
   const isDark = colorScheme === "dark";
@@ -40,13 +36,10 @@ export default function VendorCrmStatusDonut({
         {/* Custom Donut Chart Ring */}
         <View style={styles.donutContainer}>
           {/* Outer Multi-color Ring */}
-          <View style={styles.donutRing}>
-            {/* 4 Colored Arcs via border styling */}
-            <View style={[styles.arcSegment, styles.arcTopRight, { borderColor: "#E91E63" }]} />
-            <View style={[styles.arcSegment, styles.arcBottomRight, { borderColor: "#FBCFE8" }]} />
-            <View style={[styles.arcSegment, styles.arcBottomLeft, { borderColor: "#10B981" }]} />
-            <View style={[styles.arcSegment, styles.arcTopLeft, { borderColor: "#9CA3AF" }]} />
-          </View>
+          <Svg width="100%" height="100%" viewBox="0 0 120 120" style={{position:"absolute"}}>
+            <Circle cx="60" cy="60" r="48" fill="none" stroke={isDark?"#4B4152":"#E5E7EB"} strokeWidth="16" />
+            {segments.map((segment,index)=>{const fraction=totalCount?segment.count/totalCount:0;const before=totalCount?segments.slice(0,index).reduce((sum,s)=>sum+s.count,0)/totalCount:0;return <Circle key={segment.label} cx="60" cy="60" r="48" fill="none" stroke={segment.color} strokeWidth="16" strokeDasharray={`${fraction*301.593} 301.593`} strokeDashoffset={-before*301.593} rotation="-90" origin="60,60" />;})}
+          </Svg>
 
           {/* Donut Center Hole */}
           <View style={[styles.donutCenter, isDark && styles.donutCenterDark]}>

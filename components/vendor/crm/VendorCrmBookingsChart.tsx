@@ -1,11 +1,9 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import {
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import { ChevronDown } from "lucide-react-native";
-import Pressable from "@/components/InteropSafePressable";
 import { useAppTheme } from "@/components/ThemeProvider";
 import type { VendorBooking } from "@/services/vendorBookings";
 
@@ -16,20 +14,22 @@ export interface MonthData {
 }
 
 export interface VendorCrmBookingsChartProps {
+  periodLabel?: string;
   bookings?: VendorBooking[];
   data?: MonthData[];
 }
 
 export default function VendorCrmBookingsChart({
+  periodLabel,
   bookings,
   data: propData,
 }: VendorCrmBookingsChartProps = {}) {
   const { colorScheme } = useAppTheme();
   const isDark = colorScheme === "dark";
-  const [filterPeriod, setFilterPeriod] = useState("Last 6 Months");
+  const filterPeriod = periodLabel || "Last 6 Months";
 
   const data: MonthData[] = useMemo(() => {
-    if (propData && propData.length > 0) return propData;
+    if (propData) return propData;
 
     const months: MonthData[] = [];
     const now = new Date();
@@ -72,7 +72,7 @@ export default function VendorCrmBookingsChart({
   }, [bookings, propData]);
 
   const peakValue = Math.max(...data.map((d) => d.value), 0);
-  const maxValue = peakValue <= 5 ? 5 : peakValue <= 10 ? 10 : peakValue <= 20 ? 20 : Math.ceil(peakValue / 5) * 5;
+  const maxValue = Math.max(4, Math.ceil(peakValue / 4) * 4);
   const yTicks = [
     maxValue,
     Math.round(maxValue * 0.75),
@@ -89,19 +89,14 @@ export default function VendorCrmBookingsChart({
           Bookings Overview
         </Text>
 
-        <Pressable
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.filterPill,
-            isDark && styles.filterPillDark,
-            pressed && { opacity: 0.8 },
-          ]}
+        <View
+          accessibilityRole="text"
+          style={[styles.filterPill,isDark && styles.filterPillDark]}
         >
           <Text style={[styles.filterText, isDark && styles.textDark]}>
             {filterPeriod}
           </Text>
-          <ChevronDown size={13} color={isDark ? "#9CA3AF" : "#6B7280"} />
-        </Pressable>
+        </View>
       </View>
 
       {/* Chart Canvas */}
@@ -133,11 +128,11 @@ export default function VendorCrmBookingsChart({
 
           {/* Bars Column Container */}
           <View style={styles.barsRow}>
-            {data.map((item) => {
+            {data.map((item, index) => {
               const heightPercent = (item.value / maxValue) * 100;
 
               return (
-                <View key={item.month} style={styles.barCol}>
+                <View key={item.month} accessibilityLabel={`${item.month}: ${item.value} bookings`} style={styles.barCol}>
                   {/* Tooltip on peak bar */}
                   {item.isPeak && item.value > 0 ? (
                     <View style={styles.tooltipWrap}>
@@ -161,7 +156,7 @@ export default function VendorCrmBookingsChart({
 
                   {/* X Axis Month Label */}
                   <Text style={[styles.xMonthText, isDark && styles.textMutedDark]}>
-                    {item.month}
+                    {data.length > 12 && index % 5 !== 0 && index !== data.length - 1 ? "" : item.month}
                   </Text>
                 </View>
               );

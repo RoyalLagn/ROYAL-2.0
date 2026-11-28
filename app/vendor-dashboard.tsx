@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {VendorNetSummary} from "@/components/vendor/VendorNetSummary";
+import {expensesForPeriod} from "@/lib/vendorBookingReport";
+import { useVendorBookingReport } from "@/hooks/useVendorBookingReport";
+import { bookingDate, inVendorPeriod, validVendorPeriod, vendorReportSeries, summarizeVendorBookings, type VendorPeriodMode } from "@/lib/vendorBookingReport";
+import { revenueDateKey } from "@/lib/adminRevenue";
+import { VendorPeriodSelector, VendorBookingSummary } from "@/components/vendor/VendorBookingSummary";
+import AddOfflineBookingModal from "@/components/vendor/AddOfflineBookingModal";
+import React, { useCallback, useMemo, useState } from "react";
 import {
   Modal,
   RefreshControl,
@@ -10,7 +17,6 @@ import {
 } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { ShieldAlert } from "lucide-react-native";
-import { VendorBookingService, type VendorBooking } from "@/services/vendorBookings";
 import { useAppTheme } from "@/components/ThemeProvider";
 import { useVendorWorkspace } from "@/hooks/useVendorWorkspace";
 import { getMyFeaturedPlacements, type FeaturedPlacement } from "@/services/featuredVendorPlacements";
@@ -45,31 +51,25 @@ export default function VendorDashboard() {
   const { notifications, markAsRead } = useVendorNotifications();
 
   // Live Bookings & Placements
-  const [vendorBookings, setVendorBookings] = useState<VendorBooking[]>([]);
+  const report = useVendorBookingReport(data.vendor?.id);
+  const refreshReport = report.refresh;
+  const today = revenueDateKey(new Date().toISOString());
+  const [periodMode, setPeriodMode] = useState<VendorPeriodMode>("monthly");
+  const [periodKey, setPeriodKey] = useState(today.slice(0,7));
+  const [showOffline, setShowOffline] = useState(false);
   const [featuredPlacements, setFeaturedPlacements] = useState<FeaturedPlacement[]>([]);
-
-  const fetchBookings = useCallback(() => {
-    if (!data.vendor?.id) return;
-    VendorBookingService.getVendorBookings(data.vendor.id)
-      .then(setVendorBookings)
-      .catch(() => setVendorBookings([]));
-  }, [data.vendor?.id]);
-
-  useEffect(() => {
-    if (!data.vendor?.id) return;
-    fetchBookings();
-    const unsubscribe = VendorBookingService.subscribeToBookings(fetchBookings, { vendorId: data.vendor.id });
-    return unsubscribe;
-  }, [data.vendor?.id, fetchBookings]);
-
+  const vendorBookings = useMemo(() => report.bookings.filter(b => inVendorPeriod(bookingDate(b), periodMode, periodKey)), [report.bookings, periodMode, periodKey]);
+  const periodValid = validVendorPeriod(periodMode, periodKey);
+  const reportReady = periodValid && !report.loading && !report.error;
+  const changePeriodMode = (mode: VendorPeriodMode) => { setPeriodMode(mode); setPeriodKey(mode === "yearly" ? (periodKey || today).slice(0,4) : periodKey.length === 4 ? `${periodKey}-${today.slice(5,7)}` : (periodKey || today).slice(0,7)); };
   useFocusEffect(
     useCallback(() => {
       void refresh();
-      fetchBookings();
+      void refreshReport();
       void getMyFeaturedPlacements()
         .then(setFeaturedPlacements)
         .catch(() => setFeaturedPlacements([]));
-    }, [refresh, fetchBookings])
+    }, [refresh, refreshReport])
   );
 
   const activeFeaturedPlacement = useMemo(
@@ -91,12 +91,11 @@ export default function VendorDashboard() {
       )
     : null;
 
-  const vendorName = data.vendor?.business_name || "Tejas Photography";
-  const vendorAvatarUrl = data.vendor?.logo_url || data.vendor?.cover_image_url || null;
-  const isVerified = Boolean(data.vendor?.is_verified ?? true);
-  const pincode = data.vendor?.pincode || "410501";
+  const vendorName = data.vendor?.business_name || "Your business";
+  const isVerified = Boolean(data.vendor?.is_verified ?? false);
+  const pincode = data.vendor?.pincode || null;
   const featuredPincode = activeFeaturedPlacement?.pincode || null;
-  const slug = data.vendor?.slug || "tejas-photography-pune";
+  const slug = data.vendor?.slug || "";
 
   // Plan info
   const tier = data.vendor?.tier;
@@ -105,105 +104,20 @@ export default function VendorDashboard() {
     ? `${featuredDaysRemaining} days remaining`
     : "Access: Ongoing";
 
-  // Computed Booking & Financial Metrics
-  const pendingBookingsCount = useMemo(
-    () =>
-      vendorBookings.filter(
-        (b) =>
-          b.booking_status === "VENDOR_PENDING" ||
-          b.booking_status === "vendor_pending" ||
-          b.booking_status === "pending_vendor_confirmation"
-      ).length,
-    [vendorBookings]
-  );
-  const confirmedBookingsCount = useMemo(
-    () =>
-      vendorBookings.filter(
-        (b) => b.booking_status === "ACCEPTED" || b.booking_status === "confirmed"
-      ).length,
-    [vendorBookings]
-  );
-  const cancelledBookingsCount = useMemo(
-    () =>
-      vendorBookings.filter(
-        (b) =>
-          b.booking_status === "VENDOR_REJECTED" ||
-          b.booking_status === "CUSTOMER_CANCELLED" ||
-          b.booking_status === "ADMIN_CANCELLED" ||
-          b.booking_status === "cancelled_by_vendor" ||
-          b.booking_status === "cancelled" ||
-          b.booking_status === "cancelled_by_customer"
-      ).length,
-    [vendorBookings]
-  );
-  const recentBookingsCount = useMemo(
-    () =>
-      vendorBookings.filter((b) => {
-        const createdTime = new Date(b.created_at || Date.now()).getTime();
-        return Date.now() - createdTime <= 30 * DAY_MS;
-      }).length,
-    [vendorBookings]
-  );
-  const totalBookingsCount = vendorBookings.length;
-
-  const calculatedEarnings = useMemo(() => {
-    return vendorBookings
-      .filter((b) => b.booking_status === "ACCEPTED" || b.booking_status === "confirmed" || b.payment_status === "paid_advance")
-      .reduce((sum, b) => {
-        const directVendorAmt = Number(b.total_amount || 0) - Number(b.booking_fee_amount || 0);
-        return sum + (b.booking_fee_amount != null ? directVendorAmt : (Number(b.advance_amount) || Number(b.total_amount) || 0));
-      }, 0);
-  }, [vendorBookings]);
-
-  // Real-time booking & financial metrics directly from live Supabase data
-  const pendingBookings = pendingBookingsCount;
-  const confirmedBookings = confirmedBookingsCount;
-  const cancelledBookings = cancelledBookingsCount;
-  const recentBookings = recentBookingsCount;
-  const totalBookings = totalBookingsCount;
-  const totalEarnings = calculatedEarnings;
-
-  // Real-time booking status breakdown for Status Donut
-  const statusSegments = useMemo(() => {
-    const confirmed = confirmedBookingsCount;
-    const pending = pendingBookingsCount;
-    const completed = vendorBookings.filter((b) => b.booking_status === "completed").length;
-    const cancelled = cancelledBookingsCount;
-    const total = totalBookingsCount;
-
-    return [
-      {
-        label: "Confirmed",
-        count: confirmed,
-        percentage: total > 0 ? Math.round((confirmed / total) * 100) : 0,
-        color: "#E91E63",
-      },
-      {
-        label: "Pending",
-        count: pending,
-        percentage: total > 0 ? Math.round((pending / total) * 100) : 0,
-        color: "#FBCFE8",
-      },
-      {
-        label: "Completed",
-        count: completed,
-        percentage: total > 0 ? Math.round((completed / total) * 100) : 0,
-        color: "#10B981",
-      },
-      {
-        label: "Cancelled",
-        count: cancelled,
-        percentage: total > 0 ? Math.round((cancelled / total) * 100) : 0,
-        color: "#9CA3AF",
-      },
-    ];
-  }, [
-    confirmedBookingsCount,
-    pendingBookingsCount,
-    cancelledBookingsCount,
-    totalBookingsCount,
-    vendorBookings,
-  ]);
+  const summary = useMemo(() => summarizeVendorBookings(vendorBookings), [vendorBookings]);
+  const pendingBookings = summary.pending;
+  const confirmedBookings = summary.confirmed;
+  const cancelledBookings = summary.cancelled;
+  const totalBookings = summary.totalCount;
+  const recentBookings = vendorBookings.filter(b => b.created_at && Date.now()-Date.parse(b.created_at) >= 0 && Date.now()-Date.parse(b.created_at) <= 30*DAY_MS).length;
+  const totalEarnings = summary.bookingValue;
+  const chartData = useMemo(() => vendorReportSeries(vendorBookings, periodMode, periodKey), [vendorBookings, periodMode, periodKey]);
+  const statusSegments = [
+    {label:"Confirmed",count:summary.confirmed,color:"#E91E63"},
+    {label:"Pending",count:summary.pending,color:"#FBCFE8"},
+    {label:"Completed",count:summary.completed,color:"#10B981"},
+    {label:"Cancelled",count:summary.cancelled,color:"#9CA3AF"},
+  ].map(item=>({...item,percentage:totalBookings ? Math.round(item.count/totalBookings*100) : 0}));
 
   // Subscription Expiry Warning Modal
   const expiryWarning =
@@ -269,6 +183,7 @@ export default function VendorDashboard() {
         </View>
       </Modal>
 
+      {data.vendor?.id ? <AddOfflineBookingModal visible={showOffline} vendorId={data.vendor.id} onClose={()=>setShowOffline(false)} onSuccess={()=>{ void refreshReport(); void refresh(); }} /> : null}
       {/* Main Dashboard Content Area */}
       <View style={styles.mainColumn}>
         {/* Scrollable Dashboard Grid */}
@@ -287,7 +202,7 @@ export default function VendorDashboard() {
             isDesktop && styles.scrollContentDesktop,
           ]}
           refreshControl={
-            <RefreshControl refreshing={loading} onRefresh={refresh} tintColor="#E91E63" />
+            <RefreshControl refreshing={loading || report.loading} onRefresh={() => { void refresh(); void refreshReport(); }} tintColor="#E91E63" />
           }
         >
           <VendorDashboardReveal delay={0} style={blockStyle}>
@@ -313,6 +228,13 @@ export default function VendorDashboard() {
             </View>
           </VendorDashboardReveal>
 
+          <VendorPeriodSelector mode={periodMode} value={periodKey} onMode={changePeriodMode} onValue={setPeriodKey} />
+          {error ? <Text style={{color:"#B4234D"}}>{error}</Text> : null}
+          {!periodValid ? <Text style={{color:"#B4234D"}}>Enter a valid {periodMode === "monthly" ? "month (YYYY-MM)" : "year (YYYY)"}.</Text> : report.error ? <AnimatedPressable accessibilityRole="button" onPress={()=>void report.refresh()}><Text style={{color:"#B4234D"}}>{report.error} · Retry</Text></AnimatedPressable> : report.loading ? <Text style={{color:isDark?"#FFF":"#625768"}}>Loading booking records…</Text> : null}
+          <View style={{flexDirection:"row",flexWrap:"wrap",gap:12}}><AnimatedPressable accessibilityRole="button" onPress={()=>setShowOffline(true)} style={{minHeight:44,padding:14,borderRadius:12,backgroundColor:"#C71654"}}><Text style={{color:"#FFFFFF",fontWeight:"700"}}>＋ Add Offline Booking</Text></AnimatedPressable><AnimatedPressable accessibilityRole="button" onPress={()=>router.push("/VendorReports")}><Text style={{color:isDark?"#FFF":"#C71654",padding:12}}>Download Report →</Text></AnimatedPressable><AnimatedPressable accessibilityRole="button" onPress={()=>router.push("/VendorExpenses")}><Text style={{color:isDark?"#FFF":"#C71654",padding:12}}>＋ Expenses</Text></AnimatedPressable></View>
+          {reportReady ? <>
+          <VendorBookingSummary bookings={vendorBookings} />
+          <VendorNetSummary bookings={vendorBookings} expenses={expensesForPeriod(report.expenses,periodMode,periodKey)} />
           <VendorDashboardReveal delay={MotionStagger.item} style={blockStyle}>
             <VendorCrmMetricsGrid
               pendingBookings={pendingBookings}
@@ -321,6 +243,7 @@ export default function VendorDashboard() {
               recentBookings={recentBookings}
               totalBookings={totalBookings}
               totalEarnings={totalEarnings}
+              periodLabel={periodKey}
             />
           </VendorDashboardReveal>
 
@@ -328,7 +251,7 @@ export default function VendorDashboard() {
             {isDesktop ? (
               <View style={[styles.row, styles.row3ColDesktop]}>
                 <View style={[styles.col, { flex: 1.35 }]}>
-                  <VendorCrmBookingsChart bookings={vendorBookings} />
+                  <VendorCrmBookingsChart data={chartData} periodLabel={periodKey} />
                 </View>
                 <View style={[styles.col, { flex: 1 }]}>
                   <VendorCrmStatusDonut
@@ -339,7 +262,7 @@ export default function VendorDashboard() {
               </View>
             ) : (
               <View style={{ gap: pageGap, width: "100%", minWidth: 0 }}>
-                <VendorCrmBookingsChart bookings={vendorBookings} />
+                <VendorCrmBookingsChart data={chartData} periodLabel={periodKey} />
                 <VendorCrmStatusDonut
                   totalCount={totalBookings}
                   segments={statusSegments}
@@ -348,6 +271,7 @@ export default function VendorDashboard() {
             )}
           </VendorDashboardReveal>
 
+          </> : null}
           <VendorDashboardReveal delay={MotionStagger.item * 3} style={blockStyle}>
             {isDesktop ? (
               <View style={[styles.row, styles.row3ColDesktop]}>

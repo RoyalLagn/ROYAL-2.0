@@ -32,6 +32,7 @@ export interface MetricItem {
 }
 
 export interface VendorCrmMetricsGridProps {
+  periodLabel?: string;
   pendingBookings?: number;
   confirmedBookings?: number;
   cancelledBookings?: number;
@@ -41,12 +42,13 @@ export interface VendorCrmMetricsGridProps {
 }
 
 export default function VendorCrmMetricsGrid({
-  pendingBookings = 3,
-  confirmedBookings = 7,
-  cancelledBookings = 2,
-  recentBookings = 5,
-  totalBookings = 12,
-  totalEarnings = "8,800",
+  periodLabel = "Selected period",
+  pendingBookings = 0,
+  confirmedBookings = 0,
+  cancelledBookings = 0,
+  recentBookings = 0,
+  totalBookings = 0,
+  totalEarnings = 0,
 }: VendorCrmMetricsGridProps) {
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -78,7 +80,7 @@ export default function VendorCrmMetricsGrid({
       id: "confirmed",
       label: "Confirmed Bookings",
       value: String(confirmedBookings),
-      growth: "Upcoming events",
+      growth: "Selected event period",
       route: "/VendorBookings?tab=confirmed",
       icon: CheckCircle2,
       iconBg: isDark ? "rgba(22, 163, 74, 0.15)" : "#ECFDF5",
@@ -102,7 +104,7 @@ export default function VendorCrmMetricsGrid({
       id: "recent",
       label: "Recent Bookings",
       value: String(recentBookings),
-      growth: "Last 30 days",
+      growth: "Created in last 30 days · selected events",
       route: "/VendorBookings",
       icon: CalendarDays,
       iconBg: isDark ? "rgba(124, 58, 237, 0.15)" : "#F5F3FF",
@@ -114,7 +116,7 @@ export default function VendorCrmMetricsGrid({
       id: "total",
       label: "Total Bookings",
       value: String(totalBookings),
-      growth: "All-time bookings",
+      growth: periodLabel,
       route: "/VendorBookings",
       icon: CalendarCheck,
       iconBg: isDark ? "rgba(233, 30, 99, 0.15)" : "#FDF2F8",
@@ -124,9 +126,9 @@ export default function VendorCrmMetricsGrid({
     },
     {
       id: "earnings",
-      label: "Total Earnings",
+      label: "Active Booking Value",
       value: formattedEarnings,
-      growth: "↑ 18% from last month",
+      growth: "Contracted value · not received profit",
       route: "/VendorPaymentHistory",
       icon: Wallet,
       iconBg: isDark ? "rgba(5, 150, 105, 0.15)" : "#ECFDF5",

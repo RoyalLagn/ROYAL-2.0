@@ -1,0 +1,7 @@
+import {supabase} from '@/services/supabase';
+import {validateExpense,type OperatingExpense} from '@/lib/vendorExpenses';
+export const VendorExpenseService={
+ async list(vendorId:string){const rows:OperatingExpense[]=[];for(let from=0;;from+=500){const {data,error}=await supabase.from('vendor_expenses').select('id,vendor_id,category,description,amount,incurred_on,created_at').eq('vendor_id',vendorId).order('incurred_on',{ascending:false}).order('id').range(from,from+499);if(error)throw error;rows.push(...(data??[]).map(row=>({...row,amount:Number(row.amount)})));if((data??[]).length<500)return rows;}},
+ async save(input:OperatingExpense){const errorMessage=validateExpense(input);if(errorMessage)throw new Error(errorMessage);const {data,error}=await supabase.from('vendor_expenses').upsert({id:input.id,vendor_id:input.vendor_id,category:input.category.trim(),description:input.description.trim(),amount:input.amount,incurred_on:input.incurred_on},{onConflict:'id'}).select('id,vendor_id,category,description,amount,incurred_on,created_at').single();if(error)throw error;if(!data?.id)throw new Error('The database did not confirm the expense save. Retry with the same entry.');return {...data,amount:Number(data.amount)} as OperatingExpense;},
+ async remove(id:string,vendorId:string){const {data,error}=await supabase.from('vendor_expenses').delete().eq('id',id).eq('vendor_id',vendorId).select('id').single();if(error)throw error;if(!data?.id)throw new Error('Deletion was not confirmed. Refresh the expense list.');}
+};
