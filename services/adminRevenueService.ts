@@ -1,7 +1,7 @@
 import { subscribeAdminTables } from "@/services/adminRealtime";
 import { Platform } from "react-native";
 import { supabase } from "@/services/supabase";
-import { allocateEquity, normalizeRevenue, REVENUE_SOURCES, summarizeRevenue, type RevenuePayment } from "@/lib/adminRevenue";
+import { allocateEquity, revenueDateKey, normalizeRevenue, REVENUE_SOURCES, summarizeRevenue, type RevenuePayment } from "@/lib/adminRevenue";
 export type { RevenuePayment } from "@/lib/adminRevenue";
 
 export type EquityMember = {
@@ -26,6 +26,7 @@ export type NewSubscription = {
 
 export type RevenueDataset = {
   payments: RevenuePayment[];
+  expenses?: { id: string; occurred_on: string; amount: number }[];
   subscriptions: NewSubscription[];
 };
 
@@ -70,7 +71,7 @@ export const AdminRevenueService = {
     const start = startInclusive.toISOString();
     const end = endExclusive.toISOString();
     const inWindow = (query: any) => query.or(`and(paid_at.gte.${start},paid_at.lt.${end}),and(paid_at.is.null,created_at.gte.${start},created_at.lt.${end})`);
-    const [paymentRows, subscriptionRows, bookingRows, featuredRows] = await Promise.all([
+    const [paymentRows, subscriptionRows, bookingRows, expenses] = await Promise.all([
       fetchAllRows((from, to) => supabase.from("subscription_payments")
         .select("id,vendor_id,amount,original_amount,discount_amount,currency,payment_status,payment_method,razorpay_order_id,razorpay_payment_id,paid_at,verified_at,created_at,metadata,gateway_fee_minor,gateway_tax_minor,vendors(business_name),subscription_plans(name)")
         .in("payment_status", ["verified", "partially_refunded", "refunded"])
@@ -82,10 +83,9 @@ export const AdminRevenueService = {
         .select("id,vendor_id,source,package_title,booking_fee_amount,advance_amount,referral_commission_amount,booking_status,payment_status,refund_status,refund_amount,razorpay_order_id,razorpay_payment_id,payment_method,paid_at,created_at,gateway_fee_minor,gateway_tax_minor,vendors(business_name)")
         .eq("source", "online").in("payment_status", ["paid_advance", "paid_booking_fee", "paid", "refunded"]))
         .order("created_at").order("id").range(from, to)),
-      fetchAllRows((from, to) => inWindow(supabase.from("featured_vendor_payments")
-        .select("id,vendor_id,amount,currency,payment_status,payment_method,razorpay_order_id,razorpay_payment_id,paid_at,created_at,metadata,gateway_fee_minor,gateway_tax_minor,vendors(business_name)")
-        .in("payment_status", ["captured", "verified", "partially_refunded", "refunded"]))
-        .order("created_at").order("id").range(from, to)),
+      fetchAllRows((from, to) => supabase.from("finance_transactions").select("id,occurred_on,amount")
+        .eq("direction", "expense").eq("status", "recorded").gte("occurred_on", revenueDateKey(start)).lt("occurred_on", revenueDateKey(end))
+        .order("occurred_on").order("id").range(from, to)),
     ]);
     const commissions: Record<string, Record<string, unknown>> = {};
     for (let offset = 0; offset < bookingRows.length; offset += 100) {
@@ -97,10 +97,10 @@ export const AdminRevenueService = {
     const payments = [
       ...paymentRows.map(row => normalizeRevenue("subscription", row)),
       ...bookingRows.map(row => normalizeRevenue("booking", row, commissions[String(row.id)])),
-      ...featuredRows.map(row => normalizeRevenue("featured", row)),
     ].filter((row): row is RevenuePayment => row !== null);
     return {
       payments,
+      expenses: expenses.map(row => ({ id: String(row.id), occurred_on: String(row.occurred_on), amount: Number(row.amount) })),
       subscriptions: subscriptionRows.map((row) => ({
         id: String(row.id), vendor_id: String(row.vendor_id),
         vendor_name: relatedName(row.vendors, "business_name", "Unknown vendor"),
@@ -114,7 +114,7 @@ export const AdminRevenueService = {
   },
 
   subscribe(onChange: () => void) {
-    return subscribeAdminTables("admin-revenue", ["admin_equity_splits", "subscription_payments", "vendor_subscriptions", "subscription_plans", "vendors", "vendor_bookings", "featured_vendor_payments", "referral_commissions", "booking_refund_requests"], onChange);
+    return subscribeAdminTables("admin-revenue", ["finance_transactions", "admin_equity_splits", "subscription_payments", "vendor_subscriptions", "subscription_plans", "vendors", "vendor_bookings", "featured_vendor_payments", "referral_commissions", "booking_refund_requests"], onChange);
   },
 
   downloadExcel(input: {
@@ -124,27 +124,30 @@ export const AdminRevenueService = {
     payments: RevenuePayment[];
     subscriptions: NewSubscription[];
     equity: EquityMember[];
+    operatingExpenses?: number;
   }) {
     if (Platform.OS !== "web" || typeof document === "undefined") {
       throw new Error("Excel report download is available in the web Admin Panel.");
     }
     const summary = summarizeRevenue(input.payments);
-    const allocations = allocateEquity(summary.allocatable, input.equity);
+    const operatingExpenses = input.operatingExpenses ?? 0;
+    const netRevenue = Math.round((summary.net - operatingExpenses) * 100) / 100;
+    const allocations = allocateEquity(Math.max(0, netRevenue), input.equity);
     const sheets = [
       sheet("Summary", [
         ["RoyalLagn Combined Revenue & Equity Report"], ["Period", input.periodLabel],
         ["From (inclusive)", input.start.toISOString()], ["To (exclusive)", input.endExclusive.toISOString()],
         ["Gross collections", summary.gross], ["Completed refunds", summary.refunds], ["Refund reserve", summary.refundReserve],
         ["Referral allocation", summary.referrals], ["Recorded gateway fees incl GST", summary.gatewayFees],
-        ["Net for equity", summary.net], ["Equity allocation base", summary.allocatable],
+        ["Gross revenue after payment deductions", summary.net], ["Operating expenses", operatingExpenses], ["Net revenue", netRevenue], ["Equity allocation base", Math.max(0, netRevenue)],
         ["Missing gateway fees", summary.missingFees], ["Records requiring review", summary.incomplete],
         ["Status", summary.incomplete ? "Provisional — unresolved payment details" : "Calculated from recorded payment data"],
-        ["Basis", "Receipt-date selection; deductions reflect latest recorded status. Before operating expenses and company taxes. Calculated allocation only, not a payout."],
+        ["Basis", "Receipt-date selection; deductions reflect latest recorded status. After operating expenses; before company taxes. Calculated allocation only, not a payout."],
         ["New subscriptions", input.subscriptions.length],
       ]),
       sheet("Revenue Sources", [
         ["Source", "Gross", "Refunds", "Refund reserve", "Referral allocation", "Recorded gateway fees", "Net for equity", "Missing fees"],
-        ...REVENUE_SOURCES.map(source => { const value = summarizeRevenue(input.payments.filter(row => row.source === source.key));
+        ...REVENUE_SOURCES.filter(source => source.key !== "featured").map(source => { const value = summarizeRevenue(input.payments.filter(row => row.source === source.key));
           return [source.label, value.gross, value.refunds, value.refundReserve, value.referrals, value.gatewayFees, value.net, value.missingFees]; }),
       ]),
       sheet("Income Distribution", [

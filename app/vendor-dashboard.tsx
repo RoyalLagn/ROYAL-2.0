@@ -1,3 +1,4 @@
+import { useSubscription } from "@/context/SubscriptionContext";
 import {VendorNetSummary} from "@/components/vendor/VendorNetSummary";
 import {expensesForPeriod} from "@/lib/vendorBookingReport";
 import { useVendorBookingReport } from "@/hooks/useVendorBookingReport";
@@ -48,6 +49,7 @@ export default function VendorDashboard() {
   const blockStyle = { width: "100%" as const, maxWidth: "100%" as const, minWidth: 0 };
 
   const { data, loading, error, refresh } = useVendorWorkspace();
+  const subscription = useSubscription();
   const { notifications, markAsRead } = useVendorNotifications();
 
   // Live Bookings & Placements
@@ -66,10 +68,11 @@ export default function VendorDashboard() {
     useCallback(() => {
       void refresh();
       void refreshReport();
+      void subscription.refresh();
       void getMyFeaturedPlacements()
         .then(setFeaturedPlacements)
         .catch(() => setFeaturedPlacements([]));
-    }, [refresh, refreshReport])
+    }, [refresh, refreshReport, subscription.refresh])
   );
 
   const activeFeaturedPlacement = useMemo(
@@ -81,28 +84,20 @@ export default function VendorDashboard() {
     [featuredPlacements]
   );
 
-  const featuredDaysRemaining = activeFeaturedPlacement?.ends_at
-    ? Math.max(
-        0,
-        Math.min(
-          30,
-          Math.ceil((new Date(activeFeaturedPlacement.ends_at).getTime() - Date.now()) / DAY_MS)
-        )
-      )
-    : null;
-
   const vendorName = data.vendor?.business_name || "Your business";
   const isVerified = Boolean(data.vendor?.is_verified ?? false);
   const pincode = data.vendor?.pincode || null;
   const featuredPincode = activeFeaturedPlacement?.pincode || null;
   const slug = data.vendor?.slug || "";
 
-  // Plan info
-  const tier = data.vendor?.tier;
-  const planName = tier === "premium" ? "Premium" : tier === "elite" ? "Elite" : "Free";
-  const accessStatus = featuredDaysRemaining
-    ? `${featuredDaysRemaining} days remaining`
-    : "Access: Ongoing";
+  // Membership and featured promotion are independent purchases.
+  const planName = subscription.access?.plan_name || (subscription.loading ? "Loading…" : "Unavailable");
+  const accessStatus = subscription.error ? "Unable to load plan · View details"
+    : !subscription.access ? "View plan details"
+    : !subscription.access.has_access ? "Access expired · View details"
+    : subscription.access.expiry_date && subscription.access.days_remaining != null
+      ? `${subscription.access.days_remaining} days remaining`
+      : "Access: Ongoing";
 
   const summary = useMemo(() => summarizeVendorBookings(vendorBookings), [vendorBookings]);
   const pendingBookings = summary.pending;

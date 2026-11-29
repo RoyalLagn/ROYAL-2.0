@@ -1,3 +1,4 @@
+import { adminErrorMessage } from "@/services/adminErrors";
 import { summarizeAdminBookingRevenue } from "@/lib/adminBookingMetrics";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -223,7 +224,7 @@ export default function AdminBookings() {
       );
       await loadData(true);
     } catch (err) {
-      Alert.alert("Action Failed", err instanceof Error ? err.message : "Unable to forward to vendor.");
+      Alert.alert("Action Failed", adminErrorMessage(err, "Unable to forward to vendor."));
     } finally {
       setAdminForwardingId(null);
     }
@@ -233,20 +234,20 @@ export default function AdminBookings() {
     if (!adminCancelBooking) return;
     setAdminCancelling(true);
     try {
-      await VendorBookingService.adminCancelBooking(
+      const result = await VendorBookingService.adminCancelBooking(
         adminCancelBooking.id,
         adminCancelReason.trim() || "Service cancelled by Admin"
       );
-      const feeAmt = money(adminCancelBooking.booking_fee_amount ?? adminCancelBooking.advance_amount);
+      const feeAmt = money(result.refund_amount ?? 0);
       Alert.alert(
         "Booking Cancelled",
-        `Booking #${adminCancelBooking.ticket_id} has been cancelled. 100% refund of ${feeAmt} has been queued for the customer.`
+        `Booking #${adminCancelBooking.ticket_id} has been cancelled. ${Number(result.refund_amount) > 0 ? `A full booking fee refund of ${feeAmt} has been queued for the customer.` : "No payment was collected, so no refund is due."}`
       );
       setAdminCancelBooking(null);
       setAdminCancelReason("");
       await loadData(true);
     } catch (err) {
-      Alert.alert("Action Failed", err instanceof Error ? err.message : "Unable to cancel booking.");
+      Alert.alert("Action Failed", adminErrorMessage(err, "Unable to cancel booking."));
     } finally {
       setAdminCancelling(false);
     }
@@ -264,14 +265,14 @@ export default function AdminBookings() {
 
       Alert.alert(
         "Refund Processed",
-        `Refund of ${money(refundBooking.advance_amount)} for ticket #${refundBooking.ticket_id} has been logged as completed.`
+        `Refund of ${money(refundBooking.refund_amount ?? refundBooking.booking_fee_amount ?? refundBooking.advance_amount)} for ticket #${refundBooking.ticket_id} has been logged as completed.`
       );
       setRefundBooking(null);
       setRefundNotes("");
       setRefundTxnRef("");
       await loadData(true);
     } catch (err) {
-      Alert.alert("Action Failed", err instanceof Error ? err.message : "Unable to process refund.");
+      Alert.alert("Action Failed", adminErrorMessage(err, "Unable to process refund."));
     } finally {
       setProcessingRefund(false);
     }
@@ -283,8 +284,8 @@ export default function AdminBookings() {
     const confirmed = isConfirmed(item);
     const cancelled = isCancelled(item);
 
-    const paymentPending=item.booking_status==="pending_payment" || (item.source==="online"&&["pending","failed"].includes(item.payment_status));
-    const statusBadgeText = paymentPending ? "Payment Pending · Fees Not Collected" : adminPending
+    const paymentPending=!cancelled && !confirmed && (item.booking_status==="pending_payment" || (item.source==="online" && !((['paid_advance','paid_booking_fee','paid'].includes(item.payment_status) && Boolean(item.razorpay_payment_id)) || (item.payment_status === "free_zero_fee" && Number(item.booking_fee_amount) === 0))));
+    const statusBadgeText = paymentPending ? "Payment verification required" : adminPending
       ? "Admin Verification Pending"
       : vendorPending
       ? item.booking_status === "pending_payment"
@@ -551,12 +552,12 @@ export default function AdminBookings() {
               <Text style={styles.refundStatusText}>
                 Refund Status:{" "}
                 <Text style={{ fontWeight: "700", color: item.refund_status === "refunded" ? royalAdmin.green : royalAdmin.amber }}>
-                  {item.refund_status?.toUpperCase() || "PENDING"}
+                  {Number(item.refund_amount || 0) > 0 ? item.refund_status?.toUpperCase() || "PENDING" : "NOT REQUIRED"}
                 </Text>{" "}
-                (100% Fee: {money(item.booking_fee_amount ?? item.advance_amount)})
+                (Refund amount: {money(item.refund_amount ?? 0)})
               </Text>
 
-              {item.refund_status !== "refunded" ? (
+              {Number(item.refund_amount || 0) > 0 && item.refund_status !== "refunded" ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Process 100% refund"
@@ -572,7 +573,7 @@ export default function AdminBookings() {
               ) : (
                 <View style={styles.refundCompletedBadge}>
                   <CheckCircle2 size={13} color={royalAdmin.green} />
-                  <Text style={styles.refundCompletedText}>Refunded</Text>
+                  <Text style={styles.refundCompletedText}>{Number(item.refund_amount || 0) > 0 ? "Refunded" : "No refund due"}</Text>
                 </View>
               )}
             </View>
@@ -641,6 +642,7 @@ export default function AdminBookings() {
             </>
           )}
 
+          {adminPending && paymentPending ? <Pressable accessibilityRole="button" accessibilityLabel="Cancel unpaid booking" onPress={() => { setAdminCancelBooking(item); setAdminCancelReason("Payment not verified"); }} style={styles.adminCancelBtn}><XCircle size={14} color="#DC2626" /><Text style={styles.adminCancelBtnText}>Cancel booking</Text></Pressable> : null}
           {/* VENDOR_PENDING Actions */}
           {vendorPending && (
             <Pressable
@@ -671,7 +673,7 @@ export default function AdminBookings() {
           )}
 
           {/* CANCELLED Actions: Process Refund button if not refunded */}
-          {cancelled && item.refund_status !== "refunded" && (
+          {cancelled && Number(item.refund_amount || 0) > 0 && item.refund_status !== "refunded" && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Process 100% Refund"
@@ -905,7 +907,7 @@ export default function AdminBookings() {
               <View>
                 <Text style={styles.modalTitle}>Process Client Refund</Text>
                 <Text style={styles.modalSubtitle}>
-                  Ticket #{refundBooking?.ticket_id} · {money(refundBooking?.advance_amount)}
+                  Ticket #{refundBooking?.ticket_id} · {money(refundBooking?.refund_amount ?? refundBooking?.booking_fee_amount ?? refundBooking?.advance_amount)}
                 </Text>
               </View>
               <Pressable
@@ -1003,7 +1005,7 @@ export default function AdminBookings() {
                 Customer: <Text style={{ fontWeight: "700" }}>{adminCancelBooking?.customer_name}</Text>
                 {"\n"}Phone: {adminCancelBooking?.customer_phone}
                 {"\n"}Vendor: {adminCancelBooking?.vendor_name}
-                {"\n\n"}Cancelling this booking queues a 100% refund of the booking fee and notifies both parties.
+                {"\n\n"}Cancelling releases the reserved dates. A full booking fee refund is queued only when a verified payment was collected.
               </Text>
 
               <Text style={styles.inputLabel}>Admin Cancellation Reason</Text>

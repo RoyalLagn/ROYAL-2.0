@@ -88,7 +88,8 @@ function DashboardContent() {
           </View>
 
           <ResponsiveSection style={{ zIndex: 10 }}>
-            <EquityRevenueDashboard royal={royal} dashboardPeriod={period} />
+            <Pressable accessibilityRole="link" onPress={() => router.push("/AdminExpenses" as never)} className="min-h-12 justify-center mb-3"><Text className="text-primary font-bold">Expenses · Add or review monthly costs →</Text></Pressable>
+            <EquityRevenueDashboard royal={royal} />
           </ResponsiveSection>
         </ResponsiveContainer>
       </ScrollView>

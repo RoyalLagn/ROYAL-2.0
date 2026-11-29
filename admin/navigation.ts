@@ -34,6 +34,7 @@ export type AdminNavigationKey =
   | "reviews"
   | "subscriptions"
   | "payments"
+  | "expenses"
   | "finance"
   | "referrals"
   | "crm"
@@ -79,6 +80,7 @@ export const adminNavigationGroups: { label: string; items: AdminNavigationItem[
     items: [
       { key: "subscriptions", label: "Subscriptions", route: "/subscriptions-admin", icon: WalletCards },
       { key: "payments", label: "Payments", route: "/payments-admin", icon: CreditCard },
+      { key: "expenses", label: "Expenses", route: "/AdminExpenses", icon: FileText },
       { key: "finance", label: "Finance", route: "/AdminFinance", icon: HandCoins },
       { key: "referrals", label: "Referrals & Payouts", route: "/AdminReferrals", icon: WalletCards },
     ],

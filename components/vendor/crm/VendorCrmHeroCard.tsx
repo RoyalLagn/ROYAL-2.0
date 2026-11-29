@@ -62,7 +62,6 @@ export interface VendorCrmHeroCardProps {
 export default function VendorCrmHeroCard({
   vendorName = "Tejas Photography",
   isVerified = true,
-  pincode,
   featuredPincode,
   averageRating,
   reviewCount,
@@ -74,7 +73,7 @@ export default function VendorCrmHeroCard({
   const isDesktop = width >= 900;
   const isSmall = width < 400;
 
-  const displayPincode = featuredPincode || pincode || "410501";
+  const displayPincode = featuredPincode;
 
   return (
     <LinearGradient
@@ -124,11 +123,11 @@ export default function VendorCrmHeroCard({
               </AnimatedPressable>
             ) : null}
 
-            <View style={[styles.featuredPill, isDark && styles.featuredPillDark]}>
+            {displayPincode ? <View style={[styles.featuredPill, isDark && styles.featuredPillDark]}>
               <Text numberOfLines={1} style={[styles.featuredText, isDark && styles.textDark]}>
                 Featured in PIN {displayPincode}
               </Text>
-            </View>
+            </View> : null}
           </View>
         </View>
 

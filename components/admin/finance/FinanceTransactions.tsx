@@ -93,6 +93,7 @@ export function FinanceTransactions({ data, direction, onChanged }: { data: Fina
             <Text style={styles.label}>Category</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
               {pickableCategories.map((category) => <CategoryChip key={category.id} label={category.name} selected={editor?.category_id === category.id} onPress={() => setEditor((current) => current ? { ...current, category_id: category.id } : current)} />)}
+              {direction === "expense" ? ["Workers payments", "Travelling allowance", "Recharges", "Office rent", "Wi-Fi bill", "Electricity bill", "Marketing expense", "Miscellaneous"].filter(name => !pickableCategories.some(category => category.name.toLowerCase() === name.toLowerCase())).map(name => <CategoryChip key={name} label={name} selected={editor?.category_id === CUSTOM_CATEGORY_VALUE && editor?.customCategoryName === name} onPress={() => setEditor(current => current ? { ...current, category_id: CUSTOM_CATEGORY_VALUE, customCategoryName: name } : current)} />) : null}
               <CategoryChip label="Other / Custom" selected={editor?.category_id === CUSTOM_CATEGORY_VALUE} onPress={() => setEditor((current) => current ? { ...current, category_id: CUSTOM_CATEGORY_VALUE } : current)} />
             </ScrollView>
           </View>

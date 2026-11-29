@@ -118,23 +118,21 @@ test.describe("Paid PIN-code featured placement", () => {
     await expect(page.getByRole("button", { name: "Pay ₹999 and feature my business in 411062" })).toHaveCount(0);
   });
 
-  test("vendor dashboard shows the persisted featured status with a gold border", async ({ page }) => {
+  test("vendor dashboard keeps live subscription membership independent of featured placement", async ({ page }) => {
     await installDummyVendor(page, 3, true);
     await page.goto("/vendor-dashboard");
-    const featuredStatus = page.getByRole("button", { name: "View your active featured vendor placement" });
-    await expect(featuredStatus).toBeVisible();
-    await expect(featuredStatus).toContainText("You’re a featured vendor");
-    await expect(featuredStatus).toContainText("Featured in PIN 411062");
-    await expect(featuredStatus).toContainText(/30DAYS LEFT/);
-    await expect(featuredStatus).toHaveCSS("border-color", "rgb(201, 151, 54)");
-    const membership = page.getByLabel("Elite RoyalLagn membership");
+    await expect(page.getByText("Featured in PIN 411062", {exact:true})).toBeVisible();
+    const membership = page.getByRole("button", {name:"Your Plan: Elite", exact:true});
     await expect(membership).toBeVisible();
-    await expect(membership).toContainText("ROYALLAGN MEMBERSHIP");
-    await expect(membership).toContainText("Elite");
-    await expect(membership).toContainText("10 days left");
-    const [membershipBox, featuredBox] = await Promise.all([membership.boundingBox(), featuredStatus.boundingBox()]);
-    expect(membershipBox?.y).toBeLessThan(featuredBox?.y ?? 0);
-    expect(Math.abs((membershipBox?.height ?? 0) - (featuredBox?.height ?? 0))).toBeLessThanOrEqual(2);
+    await expect(membership).toContainText("10 days remaining");
+    await expect(membership).not.toContainText("30 days remaining");
+  });
+
+  test("vendor without an active placement does not claim featured status", async ({ page }) => {
+    await installDummyVendor(page, 3, false);
+    await page.goto("/vendor-dashboard");
+    await expect(page.getByRole("button", {name:"Your Plan: Elite",exact:true})).toBeVisible();
+    await expect(page.getByText(/Featured in PIN/)).toHaveCount(0);
   });
 
   test("subscription page presents current membership before plan choices", async ({ page }) => {

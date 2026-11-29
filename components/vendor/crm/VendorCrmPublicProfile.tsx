@@ -80,7 +80,7 @@ export default function VendorCrmPublicProfile({
       {/* QR Code and Actions Row */}
       <View style={styles.bodyRow}>
         {/* Fixed QR Code */}
-        <View style={[styles.qrBox, isSmall && styles.qrBoxSmall]}>
+        <View testID="public-profile-qr" style={[styles.qrBox, isSmall && styles.qrBoxSmall]}>
           <Image
             source={{ uri: qrUri }}
             style={isSmall ? styles.qrImageSmall : styles.qrImage}
@@ -89,7 +89,7 @@ export default function VendorCrmPublicProfile({
         </View>
 
         {/* 2x2 Action Tiles */}
-        <View style={styles.actionsGrid}>
+        <View testID="public-profile-actions" style={styles.actionsGrid}>
           <ProfileAction label="Copy Link" accessibilityLabel="Copy Profile Link" icon={Copy} isDark={isDark} onPress={handleCopyLink} />
           <ProfileAction label="Open Profile" accessibilityLabel="Open Public Profile" icon={ExternalLink} isDark={isDark} onPress={handleOpenProfile} />
           <ProfileAction label="Share" accessibilityLabel="Share Profile" icon={Share2} isDark={isDark} onPress={handleShare} />

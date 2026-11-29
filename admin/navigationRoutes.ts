@@ -22,6 +22,7 @@ export const adminWorkspaceRoutes = new Set([
   "/subscriptions-admin",
   "/payments-admin",
   "/AdminFinance",
+  "/AdminExpenses",
   "/AdminReferrals",
   "/AdminCrm",
   "/AdminHero",
