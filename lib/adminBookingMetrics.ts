@@ -1,6 +1,10 @@
 type Booking = { source?: string; booking_status: string; payment_status?: string; razorpay_payment_id?: string | null; booking_fee_amount?: number; advance_amount?: number; refund_amount?: number | null; refund_status?: string | null };
 
 export const isAdminPendingBooking = (b: Booking) => ["ADMIN_PENDING", "admin_pending", "pending_payment", "pending"].includes(b.booking_status);
+// Admin verification actions must stay visible for every booking in this queue.
+// The database RPCs remain the authority for whether a payment is safe to
+// forward/refund, and return a user-facing error if the record is inconsistent.
+export const shouldShowAdminVerificationActions = (b: Booking) => isAdminPendingBooking(b);
 export const isVendorPendingBooking = (b: Booking) => ["VENDOR_PENDING", "vendor_pending", "pending_vendor_confirmation"].includes(b.booking_status);
 export const isConfirmedBooking = (b: Booking) => ["ACCEPTED", "accepted", "confirmed", "completed"].includes(b.booking_status);
 export const isCancelledBooking = (b: Booking) => ["CUSTOMER_CANCELLED", "ADMIN_CANCELLED", "VENDOR_REJECTED", "customer_cancelled", "admin_cancelled", "vendor_rejected", "cancelled_by_vendor", "cancelled_by_customer", "cancelled"].includes(b.booking_status);

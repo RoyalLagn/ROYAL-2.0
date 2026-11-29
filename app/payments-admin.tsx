@@ -74,8 +74,6 @@ export default function PaymentsAdmin() {
   const [bookingFilter, setBookingFilter] = useState<"all" | "pending_refund" | "refunded" | "confirmed">("all");
   const [bookingSearch, setBookingSearch] = useState("");
   const [refundModalBooking, setRefundModalBooking] = useState<VendorBooking | null>(null);
-  const [refundNotes, setRefundNotes] = useState("");
-  const [refundTxnRef, setRefundTxnRef] = useState("");
   const [processingRefund, setProcessingRefund] = useState(false);
 
   const loadSubscriptions = useCallback(async () => {
@@ -187,20 +185,14 @@ export default function PaymentsAdmin() {
 
   const handleProcessRefundSubmit = async () => {
     if (!refundModalBooking || processingRefund) return;
-    if (!refundTxnRef.trim()) return Alert.alert("Refund reference required", "Enter the reference for a refund already completed outside this application.");
     setProcessingRefund(true);
     try {
-      await VendorBookingService.processAdminRefund(
-        refundModalBooking.id,
-        refundNotes.trim() || "Completed refund recorded by admin",
-        refundTxnRef.trim()
-      );
+      const result = await VendorBookingService.processAdminRefund(refundModalBooking.id);
       setRefundModalBooking(null);
-      setRefundNotes(""); setRefundTxnRef("");
       await loadBookings();
       Alert.alert(
-        "Refund Processed",
-        `Refund of ${money(refundModalBooking.refund_amount)} marked as refunded for Ticket #${refundModalBooking.ticket_id}.`
+        result?.status === "processed" ? "Refund Completed" : "Refund Initiated",
+        `Refund of ${money(result?.refundAmount ?? refundModalBooking.refund_amount)} ${result?.status === "processed" ? "was processed" : "is processing"} through Razorpay for Ticket #${refundModalBooking.ticket_id}.`
       );
     } catch (err) {
       Alert.alert("Failed", err instanceof Error ? err.message : "Unable to process refund.");
@@ -706,18 +698,17 @@ export default function PaymentsAdmin() {
                           <View style={styles.refundActionRow}>
                             <View style={styles.flex}>
                               <Text style={styles.refundPromptText}>
-                                Recorded refund amount: {money(b.refund_amount)}. Complete the refund externally before recording its reference.
+                                Refund amount: {money(b.refund_amount)}. It will return automatically to the original Razorpay payment method.
                               </Text>
                             </View>
                             <Pressable
                               onPress={() => {
-                                setRefundNotes(""); setRefundTxnRef("");
                                 setRefundModalBooking(b);
                               }}
                               style={styles.processRefundBtn}
                             >
                               <RotateCcw size={15} color="#FFF" />
-                              <Text style={styles.processRefundBtnText}>Record Completed Refund ({money(b.refund_amount)})</Text>
+                              <Text style={styles.processRefundBtnText}>Refund Automatically ({money(b.refund_amount)})</Text>
                             </Pressable>
                           </View>
                         ) : isRefundDone ? (
@@ -748,7 +739,7 @@ export default function PaymentsAdmin() {
         <View style={styles.modalBackdrop}>
           <View style={styles.modalBox}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Record Completed Customer Refund</Text>
+              <Text style={styles.modalTitle}>Confirm Automatic Customer Refund</Text>
               <Pressable onPress={() => setRefundModalBooking(null)}>
                 <X size={20} color={adminPalette.text} />
               </Pressable>
@@ -773,18 +764,9 @@ export default function PaymentsAdmin() {
               </Text>
             </View>
 
-            <Text style={styles.modalInputLabel}>Completed refund transaction reference</Text>
-            <TextInput value={refundTxnRef} onChangeText={setRefundTxnRef} placeholder="Completed refund reference" style={styles.modalInput} />
-            <Text style={styles.modalInputLabel}>Admin refund notes</Text>
-            <TextInput
-              value={refundNotes}
-              onChangeText={setRefundNotes}
-              placeholder="e.g. Refunded to original source via Razorpay Dashboard #rfnd_..."
-              placeholderTextColor={adminPalette.textMuted}
-              multiline
-              numberOfLines={3}
-              style={styles.modalInput}
-            />
+            <Text style={styles.refundPromptText}>
+              This full refund will be initiated through Razorpay and returned to the customer&apos;s original payment source. This action cannot be reversed.
+            </Text>
 
             <View style={styles.modalActions}>
               <Pressable
@@ -804,7 +786,7 @@ export default function PaymentsAdmin() {
                 ) : (
                   <>
                     <CheckCircle2 size={16} color="#FFF" />
-                    <Text style={styles.modalSubmitText}>Confirm & Mark Refunded</Text>
+                    <Text style={styles.modalSubmitText}>Refund Automatically</Text>
                   </>
                 )}
               </Pressable>

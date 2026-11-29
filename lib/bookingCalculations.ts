@@ -52,7 +52,7 @@ export function calculateEventDays(startDateStr?: string | null, endDateStr?: st
 }
 
 /**
- * Determines whether a package price is per-day or fixed per-event based on duration_label & price_type.
+ * Public booking package prices apply to every selected event day.
  */
 export function isPerDayPackage(pkg: { duration_label?: string | null; price_type?: string | null }): boolean {
   return isPerDayBookingPackage(pkg);
@@ -116,8 +116,8 @@ export function calculateBookingFinancials(
 
   const calculatedPackages: CalculatedPackageSnapshot[] = (packages || []).map((pkg) => {
     const unitPrice = Number(pkg.discounted_price ?? pkg.price ?? 0);
-    const perDay = isPerDayPackage(pkg);
-    const daysApplied = perDay ? days : 1;
+    const perDay = true;
+    const daysApplied = days;
     const subtotal = Math.round(unitPrice * daysApplied);
 
     return {

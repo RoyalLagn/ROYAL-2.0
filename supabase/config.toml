@@ -417,6 +417,9 @@ deno_version = 2
 [functions.razorpay-webhook]
 verify_jwt = false
 
+[functions.process-booking-refund]
+verify_jwt = true
+
 [functions.process-subscription-lifecycle]
 verify_jwt = false
 

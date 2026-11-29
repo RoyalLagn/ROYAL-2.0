@@ -2,7 +2,6 @@ import { subscribeAdminTables } from "@/services/adminRealtime";
 import { supabase } from "@/services/supabase";
 import {
   calculateBookingFinancials as calcFinancials,
-  isPerDayPackage,
   calculateEventDays,
   getBookingFeeForAmount,
   getRefundStatusInfo,
@@ -298,7 +297,7 @@ export function calculateBookingFinancials(
   }));
 
   const days = Math.max(1, Number(daysCount) || 1);
-  const packagesTotal = pkgs.reduce((sum, p) => sum + Math.round(p.price * (isPerDayPackage(p) ? days : 1)), 0);
+  const packagesTotal = pkgs.reduce((sum, p) => sum + Math.round(p.price * days), 0);
   const addOnsTotal = (addOns || []).reduce((sum, item) => sum + (Number(item.price) || 0), 0);
   const totalAmount = Math.max(0, Math.round(packagesTotal + addOnsTotal));
   const feeInfo = getBookingFeeForAmount(totalAmount);
@@ -806,17 +805,14 @@ export const VendorBookingService = {
     };
   },
 
-  /**
-   * Admin processes refund: executes atomic process_booking_refund RPC.
-   */
-  async processAdminRefund(bookingId: string, notes?: string, txnRef?: string): Promise<any> {
+  /** Admin initiates a full automatic refund to the original Razorpay payment source. */
+  async processAdminRefund(bookingId: string): Promise<any> {
     const uuid = await resolveBookingUuid(bookingId);
-    if (!txnRef?.trim()) throw new Error("Enter the completed refund transaction reference before marking it refunded.");
-    const { data, error } = await supabase.rpc("process_booking_refund", {
-      p_booking_id: uuid, p_refund_status: "refunded", p_txn_ref: txnRef.trim(),
-      p_notes: notes || "Processed manually by admin",
+    const { data, error } = await supabase.functions.invoke("process-booking-refund", {
+      body: { bookingId: uuid },
     });
     if (error) throw error;
+    if (data?.error) throw new Error(String(data.error));
     return data;
   },
 

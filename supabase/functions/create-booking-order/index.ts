@@ -1,6 +1,5 @@
 import {issueBookingReferralToken,verifyBookingReferralToken,findBookingReferrer} from "../_shared/bookingReferral.ts";
 import {checkRateLimit} from "../_shared/rateLimit.ts";
-import { isPerDayBookingPackage } from "../_shared/bookingPriceRules.ts";
 import {
   corsHeaders,
   errorMessage,
@@ -203,8 +202,8 @@ Deno.serve(async (request) => {
 
     const snapshotItems = packagesData.map((pkg) => {
       const unitPrice = Number(pkg.discounted_price ?? pkg.price ?? 0);
-      const isPerDay = isPerDayBookingPackage(pkg);
-      const daysApplied = isPerDay ? totalDays : 1;
+      const isPerDay = true;
+      const daysApplied = totalDays;
       const subtotal = Math.round(unitPrice * daysApplied);
 
       return {
