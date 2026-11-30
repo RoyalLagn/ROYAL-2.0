@@ -13,7 +13,8 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { CalendarDays, Clock3, Mail, MoreVertical, Phone, RefreshCw, Search, UserCheck, UserRound, Users, UserX, X } from "lucide-react-native";
+import { useRouter } from "expo-router";
+import { CalendarDays, Clock3, ExternalLink, Mail, MessageCircle, MoreVertical, Phone, ReceiptText, RefreshCw, Search, UserCheck, UserRound, Users, UserX, X } from "lucide-react-native";
 import AdminFooter from "@/components/AdminFooter";
 import { AdminPageHeader } from "@/components/admin/ui/AdminPageHeader";
 import { AdminEmptyState, AdminErrorState, AdminLoadingState } from "@/components/admin/ui/AdminState";
@@ -21,13 +22,14 @@ import { adminPalette } from "@/theme";
 import { AdminReveal } from "@/components/admin/ui/AdminReveal";
 import { PaginationBar } from "@/components/admin/ui/PaginationBar";
 import { ResponsiveContainer } from "@/components/responsive/ResponsiveContainer";
-import { AdminUserService, type AdminPublicUser } from "@/services/adminUsers";
+import { AdminUserService, type AdminPublicUser, type AdminUserActivitySummary } from "@/services/adminUsers";
 import { adminErrorMessage } from "@/services/adminErrors";
 import { useResponsiveLayout } from "@/context/ResponsiveLayoutContext";
 
 const USERS_PER_PAGE = 20;
 
 export default function AdminUsers() {
+  const router = useRouter();
   const { isPhone, isTablet } = useResponsiveLayout();
   const { width } = useWindowDimensions();
   const [users, setUsers] = useState<AdminPublicUser[]>([]);
@@ -40,6 +42,7 @@ export default function AdminUsers() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [actionUser, setActionUser] = useState<AdminPublicUser | null>(null);
+  const [detailUser, setDetailUser] = useState<AdminPublicUser | null>(null);
 
   useEffect(() => {
     const trimmed = searchInput.trim();
@@ -169,7 +172,7 @@ export default function AdminUsers() {
           {loading ? <AdminLoadingState label="Loading live customer profiles…" />
             : error ? <AdminErrorState message={error} onRetry={() => void load()} />
               : !visible.length ? <AdminEmptyState title="No users found" message={query || status !== "all" ? "Try another search or status filter." : "Customer accounts will appear here after registration."} />
-                : <View className="flex-row flex-wrap gap-3">{visible.map((user, index) => <AdminReveal key={user.id} index={index} style={{ flexBasis: userCardBasis, flexGrow: isPhone ? 0 : 1, maxWidth: userCardBasis }}><UserCard user={user} compact={isPhone || useReadableCards} onActions={() => setActionUser(user)} /></AdminReveal>)}</View>}
+                : <View className="flex-row flex-wrap gap-3">{visible.map((user, index) => <AdminReveal key={user.id} index={index} style={{ flexBasis: userCardBasis, flexGrow: isPhone ? 0 : 1, maxWidth: userCardBasis }}><UserCard user={user} compact={isPhone || useReadableCards} onOpen={() => setDetailUser(user)} onActions={() => setActionUser(user)} /></AdminReveal>)}</View>}
           {!loading && !error && filtered.length > USERS_PER_PAGE ? <PaginationBar page={currentPage} pages={pages} onPage={setPage} total={filtered.length} pageSize={USERS_PER_PAGE} /> : null}
         </ResponsiveContainer>
       </ScrollView>
@@ -180,12 +183,21 @@ export default function AdminUsers() {
         onStatus={(user, active) => void updateUserStatus(user, active)}
         onDelete={deactivateUser}
       />
+      <UserDetailsModal
+        user={detailUser}
+        visible={Boolean(detailUser)}
+        onClose={() => setDetailUser(null)}
+        onVisitReferral={(user) => {
+          setDetailUser(null);
+          router.push({ pathname: "/AdminUserReferral" as never, params: { userId: user.id } as never });
+        }}
+      />
       <AdminFooter />
     </SafeAreaView>
   );
 }
 
-function UserCard({ user, compact, onActions }: { user: AdminPublicUser; compact: boolean; onActions: () => void }) {
+function UserCard({ user, compact, onOpen, onActions }: { user: AdminPublicUser; compact: boolean; onOpen: () => void; onActions: () => void }) {
   const initials = user.full_name
     .split(/\s+/)
     .filter(Boolean)
@@ -200,9 +212,12 @@ function UserCard({ user, compact, onActions }: { user: AdminPublicUser; compact
     if (user.phone) void Linking.openURL(`tel:${user.phone}`);
   };
   return (
-    <View
+    <Pressable
+      accessibilityRole="button"
       accessibilityLabel={`${user.full_name}, ${user.is_active ? "active" : "inactive"} account`}
       className="bg-card border border-border rounded-2xl p-3 hover:border-primary/35 hover:bg-primary/5 transition-colors duration-200"
+      onPress={onOpen}
+      style={({ pressed }) => pressed ? { transform: [{ scale: 0.992 }], opacity: 0.9 } : undefined}
     >
       <View className="flex-row items-start">
         {user.profile_image ? (
@@ -255,8 +270,89 @@ function UserCard({ user, compact, onActions }: { user: AdminPublicUser; compact
           <Text className="text-muted-foreground text-caption ml-1.5" numberOfLines={1}>Updated {formatUserDate(user.updated_at)}</Text>
         </View>
       </View>
-    </View>
+      <Text className="text-primary text-caption font-bold mt-3 px-1">View full details</Text>
+    </Pressable>
   );
+}
+
+function UserDetailsModal({ user, visible, onClose, onVisitReferral }: {
+  user: AdminPublicUser | null;
+  visible: boolean;
+  onClose: () => void;
+  onVisitReferral: (user: AdminPublicUser) => void;
+}) {
+  const [summary, setSummary] = useState<AdminUserActivitySummary | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadSummary = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setSummary(await AdminUserService.getActivitySummary(user.id));
+    } catch (reason) {
+      setError(adminErrorMessage(reason, "Unable to load this user's activity."));
+    } finally {
+      setLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    setSummary(null);
+    if (visible && user) void loadSummary();
+  }, [loadSummary, user, visible]);
+
+  if (!user) return null;
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View className="flex-1 bg-black/60 items-center justify-center px-3 py-6">
+        <Pressable accessibilityLabel="Close user details" className="absolute inset-0" onPress={onClose} />
+        <View className="bg-card border border-border rounded-3xl w-full max-w-2xl max-h-full overflow-hidden">
+          <View className="p-5 pb-4 border-b border-border flex-row items-start gap-3">
+            <View className="w-12 h-12 rounded-2xl bg-primary/10 items-center justify-center"><UserRound size={22} className="text-primary" /></View>
+            <View className="flex-1 min-w-0"><Text className="text-foreground text-xl font-bold" numberOfLines={1}>{user.full_name}</Text><Text className="text-muted-foreground text-xs mt-1">Customer profile and activity</Text></View>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close" className="w-11 h-11 -mr-2 -mt-2 rounded-xl items-center justify-center hover:bg-muted" onPress={onClose}><X size={20} className="text-muted-foreground" /></Pressable>
+          </View>
+          <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }} showsVerticalScrollIndicator={false}>
+            <View className="flex-row flex-wrap gap-2">
+              <DetailField label="Email address" value={user.email || "Not provided"} />
+              <DetailField label="Phone number" value={user.phone || "Not provided"} />
+              <DetailField label="Account status" value={user.is_active ? "Active" : "Inactive"} />
+              <DetailField label="Joined" value={formatUserDate(user.created_at)} />
+              <DetailField label="Last updated" value={formatUserDate(user.updated_at)} />
+              <DetailField label="User ID" value={user.id} selectable />
+            </View>
+
+            <View>
+              <Text className="text-muted-foreground text-caption font-bold mb-2">CUSTOMER ACTIVITY</Text>
+              {loading ? <AdminLoadingState label="Loading customer activity…" /> : error ? <AdminErrorState message={error} onRetry={() => void loadSummary()} /> : (
+                <View className="flex-row gap-2">
+                  <ActivityCard label="Bookings" value={summary?.bookings ?? 0} icon={CalendarDays} />
+                  <ActivityCard label="Refunds" value={summary?.refunds ?? 0} icon={ReceiptText} />
+                  <ActivityCard label="Enquiries" value={summary?.enquiries ?? 0} icon={MessageCircle} />
+                </View>
+              )}
+            </View>
+
+            <Pressable accessibilityRole="button" onPress={() => onVisitReferral(user)} className="min-h-12 rounded-2xl bg-primary px-4 flex-row items-center justify-center gap-2" style={({ pressed }) => pressed ? { opacity: 0.82, transform: [{ scale: 0.985 }] } : undefined}>
+              <ExternalLink size={18} color="#FFFFFF" />
+              <Text className="text-white font-bold">Visit Referral Dashboard</Text>
+            </Pressable>
+            <Text className="text-muted-foreground text-caption text-center -mt-2">Read-only admin access — no customer login required.</Text>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function DetailField({ label, value, selectable = false }: { label: string; value: string; selectable?: boolean }) {
+  return <View className="min-w-[47%] flex-1 bg-background border border-border rounded-2xl p-3"><Text className="text-muted-foreground text-caption font-semibold">{label}</Text><Text selectable={selectable} className="text-foreground text-xs font-bold mt-1.5">{value}</Text></View>;
+}
+
+function ActivityCard({ label, value, icon: Icon }: { label: string; value: number; icon: typeof CalendarDays }) {
+  return <View className="flex-1 min-w-0 bg-primary/5 border border-primary/15 rounded-2xl p-3"><Icon size={18} className="text-primary" /><Text className="text-foreground text-xl font-bold mt-2">{value}</Text><Text className="text-muted-foreground text-caption mt-0.5">{label}</Text></View>;
 }
 
 function UserActionMenu({ user, visible, onClose, onStatus, onDelete }: {

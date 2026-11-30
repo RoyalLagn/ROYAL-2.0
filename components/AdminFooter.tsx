@@ -28,7 +28,7 @@ const tabs: TabItem[] = [
   { key: "dashboard", label: "Dashboard", icon: BarChart3, route: "/admin-dashboard" },
   { key: "vendors", label: "Vendors", icon: Users, route: "/vendors-admin-listing" },
   { key: "subscriptions", label: "Subscriptions", shortLabel: "Plans", icon: Crown, route: "/subscriptions-admin" },
-  { key: "finance", label: "Finance", icon: HandCoins, route: "/AdminFinance" },
+  { key: "finance", label: "Revenue", icon: HandCoins, route: "/AdminFinance" },
   { key: "profile", label: "Profile", icon: CircleUserRound, route: "/AdminProfile" },
 ];
 

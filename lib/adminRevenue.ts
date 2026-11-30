@@ -11,6 +11,7 @@ export type RevenuePayment = {
   paid_at: string | null; verified_at: string | null; created_at: string; revenue_date: string;
   refunded_amount: number; refund_reserve: number; referral_amount: number; gateway_fee: number | null;
   net_amount: number; issues: string[];
+  business_status?: string | null; area?: string | null;
 };
 export type RevenueSummary = {
   gross: number; refunds: number; refundReserve: number; referrals: number; gatewayFees: number;
@@ -70,6 +71,8 @@ export function normalizeRevenue(source: RevenueSource, row: Row, commission?: R
     paid_at: row.paid_at || null, verified_at: row.verified_at || null, created_at: row.created_at, revenue_date: date,
     refunded_amount: refunded / 100, refund_reserve: reserve / 100, referral_amount: referral / 100,
     gateway_fee: fee === null ? null : fee / 100, net_amount: (gross - refunded - reserve - referral - (fee ?? 0)) / 100, issues,
+    business_status: source === "booking" ? String(row.booking_status || "") : source === "subscription" ? String(row.payment_status || "") : String(row.payment_status || ""),
+    area: relation(row.vendors, "city", "") || relation(row.vendors, "location", "") || null,
   };
 }
 

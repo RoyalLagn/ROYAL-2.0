@@ -43,6 +43,7 @@ import {
   Lock,
   LogOut,
   Menu,
+  MessageCircle,
   QrCode,
   ReceiptText,
   RefreshCw,
@@ -100,6 +101,21 @@ type PortalTab =
   | "workspaces"
   | "activity"
   | "team";
+
+type OperationsTask = {
+  id: "bookings" | "refunds" | "withdrawals" | "verifications" | "vendors" | "enquiries";
+  label: string;
+  mobileLabel: string;
+  description: string;
+  icon: any;
+  accent: string;
+  tint: string;
+  badge?: number;
+  internalTab?: PortalTab;
+  route?: "/AdminBookings" | "/AdminEnquiries";
+  routeParams?: { tab?: string };
+  visible: boolean;
+};
 
 function TeamPortalInner() {
   const router = useRouter();
@@ -189,7 +205,7 @@ function TeamPortalInner() {
 
   // Navigation tabs configuration
   const mobileTabWidth = Math.max(88, Math.floor((width - 36) / 3));
-  const mobileKpiCardWidth = Math.max(140, Math.floor((width - 32) / 2));
+  const mobileKpiCardWidth = Math.max(280, width - 32);
   const tabsList = useMemo(() => {
     const list: {
       id: PortalTab;
@@ -268,6 +284,102 @@ function TeamPortalInner() {
     overview?.withdrawals.pending,
     overview?.vendors.pending,
   ]);
+
+  const operationsTasks = useMemo<OperationsTask[]>(() => {
+    const tasks: OperationsTask[] = [
+    {
+      id: "bookings",
+      label: "Bookings",
+      mobileLabel: "Bookings",
+      description: "Verify, forward and track customer bookings",
+      icon: Ticket,
+      accent: royalAdmin.navy,
+      tint: royalAdmin.blueSoft,
+      route: "/AdminBookings",
+      visible: isAdmin,
+    },
+    {
+      id: "refunds",
+      label: "Refunds",
+      mobileLabel: "Refunds",
+      description: "Process queued refunds to original payment methods",
+      icon: ReceiptText,
+      accent: royalAdmin.rose,
+      tint: royalAdmin.roseSoft,
+      route: "/AdminBookings",
+      routeParams: { tab: "refunds" },
+      visible: isAdmin,
+    },
+    {
+      id: "withdrawals",
+      label: "Referral Withdrawals",
+      mobileLabel: "Withdrawals",
+      description: "Review referral payout requests and approvals",
+      icon: CircleDollarSign,
+      accent: "#2563EB",
+      tint: "#EFF6FF",
+      badge: overview?.withdrawals.pending,
+      internalTab: "withdrawals",
+      visible: canHandleFinance || isAdmin,
+    },
+    {
+      id: "verifications",
+      label: "QR–UPI Verifications",
+      mobileLabel: "QR–UPI",
+      description: "Verify beneficiary details before payouts",
+      icon: QrCode,
+      accent: "#059669",
+      tint: "#ECFDF5",
+      badge: overview?.destinations.pending,
+      internalTab: "verifications",
+      visible: canVerifyPayments || isAdmin,
+    },
+    {
+      id: "vendors",
+      label: "Vendor Verification",
+      mobileLabel: "Vendors",
+      description: "Review vendor documents and recommendations",
+      icon: Building2,
+      accent: "#B76A00",
+      tint: "#FFF7E6",
+      badge: overview?.vendors.pending,
+      internalTab: "vendors",
+      visible: canVerifyVendors || isAdmin,
+    },
+    {
+      id: "enquiries",
+      label: "Enquiries",
+      mobileLabel: "Enquiries",
+      description: "Respond to customer and vendor enquiries",
+      icon: MessageCircle,
+      accent: "#7C3AED",
+      tint: "#F5F3FF",
+      route: "/AdminEnquiries",
+      visible: isAdmin,
+    }];
+    return tasks.filter((task) => task.visible);
+  }, [
+    canHandleFinance,
+    canVerifyPayments,
+    canVerifyVendors,
+    isAdmin,
+    overview?.destinations.pending,
+    overview?.vendors.pending,
+    overview?.withdrawals.pending,
+  ]);
+
+  const openOperationsTask = useCallback((task: OperationsTask) => {
+    if (task.internalTab) {
+      setActiveTab(task.internalTab);
+      setSidebarOpen(false);
+      return;
+    }
+    if (task.route === "/AdminBookings") {
+      router.push({ pathname: task.route, params: task.routeParams });
+      return;
+    }
+    if (task.route) router.push(task.route);
+  }, [router]);
 
   const totalPendingBadges = useMemo(() => {
     let count = 0;
@@ -1945,6 +2057,42 @@ function TeamPortalInner() {
     </View>
   );
 
+  const renderOperationsTask = (task: OperationsTask, compact = false) => {
+    const IconComp = task.icon;
+    const selected = Boolean(task.internalTab && activeTab === task.internalTab);
+    return (
+      <Pressable
+        key={task.id}
+        accessibilityRole="tab"
+        accessibilityLabel={`${task.label}. ${task.description}`}
+        accessibilityState={{ selected }}
+        onPress={() => openOperationsTask(task)}
+        style={({ pressed }) => [
+          compact ? styles.taskTabCompact : styles.taskTab,
+          selected && styles.taskTabSelected,
+          pressed && styles.taskTabPressed,
+        ]}
+      >
+        <View style={[styles.taskIcon, { backgroundColor: selected ? royalAdmin.navy : task.tint }]}>
+          <IconComp size={compact ? 16 : 18} color={selected ? "#FFFFFF" : task.accent} />
+        </View>
+        <View style={styles.taskCopy}>
+          <Text numberOfLines={1} style={[styles.taskLabel, selected && styles.taskLabelSelected]}>
+            {compact ? task.mobileLabel : task.label}
+          </Text>
+          {!compact ? <Text numberOfLines={2} style={styles.taskDescription}>{task.description}</Text> : null}
+        </View>
+        {task.badge != null && task.badge > 0 ? (
+          <View style={[styles.taskBadge, selected && styles.taskBadgeSelected]}>
+            <Text style={[styles.taskBadgeText, selected && styles.taskBadgeTextSelected]}>{task.badge > 99 ? "99+" : task.badge}</Text>
+          </View>
+        ) : task.route ? (
+          <ChevronRight size={14} color={selected ? "#FFFFFF" : royalAdmin.navyMuted} />
+        ) : null}
+      </Pressable>
+    );
+  };
+
   return (
     <SafeAreaView edges={["top", "left", "right"]} style={[{ flex: 1, width: "100%", backgroundColor: royalAdmin.canvas }, royalAdminThemeVars]}>
       <ScrollView
@@ -1954,8 +2102,8 @@ function TeamPortalInner() {
       >
         <ResponsiveContainer style={{ maxWidth: 1600, alignSelf: "center", width: "100%" }}>
           <AdminPageHeader
-            title="Team Portal"
-            subtitle={membership?.fullName ? `${currentTabConfig?.label || "Overview"} · ${membership.fullName}` : (currentTabConfig?.label || "Shared operational queues")}
+            title="Team Operations"
+            subtitle={membership?.fullName ? `${currentTabConfig?.label || "Overview"} · ${membership.fullName}` : (currentTabConfig?.label || "All operational queues in one workspace")}
             action={
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <Pressable
@@ -2000,12 +2148,38 @@ function TeamPortalInner() {
               </View>
             }
           />
+
+          <View style={styles.operationsHub}>
+            <View style={styles.operationsHubHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.operationsTitle}>Choose a task</Text>
+                <Text style={styles.operationsSubtitle}>Bookings, money movement, verification and support—without hunting through separate menus.</Text>
+              </View>
+              {!isMobile ? <Text style={styles.operationsCount}>{operationsTasks.length} work areas</Text> : null}
+            </View>
+
+            {isMobile ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.mobileTaskTabs}
+                accessibilityRole="tablist"
+              >
+                {operationsTasks.map((task) => renderOperationsTask(task, true))}
+              </ScrollView>
+            ) : (
+              <View style={styles.desktopTaskTabs} accessibilityRole="tablist">
+                {operationsTasks.map((task) => renderOperationsTask(task))}
+              </View>
+            )}
+          </View>
+
         {/* ========================================================================= */}
         {/* TAB 1: OVERVIEW                                                           */}
         {/* ========================================================================= */}
         {activeTab === "overview" && (
           <View className="gap-5">
-            {/* KPI Cards Grid - 2 in a row on mobile */}
+            {/* KPI cards stack on mobile so operational labels remain easy to scan. */}
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: isMobile ? 8 : 12 }}>
               {(canVerifyPayments || isAdmin) && (
                 <Pressable
@@ -2391,10 +2565,38 @@ function TeamPortalInner() {
               showsVerticalScrollIndicator={false}
             >
               <Text className="text-muted-foreground text-[10px] font-bold uppercase tracking-wider px-2 py-1.5">
-                Queues & Workspaces
+                Primary tasks
               </Text>
 
-              {tabsList.map((tab) => {
+              {operationsTasks.map((task) => {
+                const IconComp = task.icon;
+                const isActive = Boolean(task.internalTab && activeTab === task.internalTab);
+                return (
+                  <Pressable
+                    key={`drawer-${task.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={task.label}
+                    onPress={() => openOperationsTask(task)}
+                    style={[styles.drawerTask, isActive && styles.drawerTaskActive]}
+                  >
+                    <View style={[styles.drawerTaskIcon, { backgroundColor: isActive ? "rgba(255,255,255,0.18)" : task.tint }]}>
+                      <IconComp size={16} color={isActive ? "#FFFFFF" : task.accent} />
+                    </View>
+                    <Text numberOfLines={1} style={[styles.drawerTaskText, isActive && styles.drawerTaskTextActive]}>{task.label}</Text>
+                    {task.badge != null && task.badge > 0 ? (
+                      <View style={[styles.taskBadge, isActive && styles.taskBadgeSelected]}>
+                        <Text style={[styles.taskBadgeText, isActive && styles.taskBadgeTextSelected]}>{task.badge > 99 ? "99+" : task.badge}</Text>
+                      </View>
+                    ) : <ChevronRight size={14} color={isActive ? "#FFFFFF" : royalAdmin.navyMuted} />}
+                  </Pressable>
+                );
+              })}
+
+              <Text className="text-muted-foreground text-[10px] font-bold uppercase tracking-wider px-2 pt-4 pb-1.5">
+                Portal & reporting
+              </Text>
+
+              {tabsList.filter((tab) => !["verifications", "withdrawals", "vendors"].includes(tab.id)).map((tab) => {
                 const IconComp = tab.icon;
                 const isActive = activeTab === tab.id;
                 return (
@@ -3508,6 +3710,167 @@ function TeamPortalInner() {
 }
 
 const styles = StyleSheet.create({
+  operationsHub: {
+    marginBottom: 20,
+    borderRadius: 16,
+    backgroundColor: royalAdmin.surface,
+    borderWidth: 1,
+    borderColor: royalAdmin.border,
+    overflow: "hidden",
+  },
+  operationsHubHeader: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    gap: 16,
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: royalAdmin.border,
+  },
+  operationsTitle: {
+    color: royalAdmin.navyDeep,
+    fontSize: 16,
+    lineHeight: 21,
+    fontWeight: "800",
+  },
+  operationsSubtitle: {
+    color: royalAdmin.navyMuted,
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 3,
+    maxWidth: 680,
+  },
+  operationsCount: {
+    color: royalAdmin.navyMuted,
+    fontSize: 11,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  desktopTaskTabs: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    padding: 10,
+    gap: 8,
+  },
+  mobileTaskTabs: {
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  taskTab: {
+    flexGrow: 1,
+    flexBasis: 220,
+    minWidth: 200,
+    maxWidth: 310,
+    minHeight: 76,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: royalAdmin.border,
+    backgroundColor: royalAdmin.canvas,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  taskTabCompact: {
+    minWidth: 132,
+    height: 48,
+    paddingHorizontal: 10,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: royalAdmin.border,
+    backgroundColor: royalAdmin.canvas,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  taskTabSelected: {
+    backgroundColor: royalAdmin.navyDeep,
+    borderColor: royalAdmin.navyDeep,
+  },
+  taskTabPressed: {
+    opacity: 0.9,
+    transform: [{ scale: 0.985 }],
+  },
+  taskIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  taskCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  taskLabel: {
+    color: royalAdmin.navyDeep,
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: "800",
+  },
+  taskLabelSelected: {
+    color: "#FFFFFF",
+  },
+  taskDescription: {
+    color: royalAdmin.navyMuted,
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: 3,
+  },
+  taskBadge: {
+    minWidth: 22,
+    height: 22,
+    paddingHorizontal: 6,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: royalAdmin.roseSoft,
+  },
+  taskBadgeSelected: {
+    backgroundColor: "rgba(255,255,255,0.18)",
+  },
+  taskBadgeText: {
+    color: royalAdmin.rose,
+    fontSize: 10,
+    fontWeight: "900",
+    fontVariant: ["tabular-nums"],
+  },
+  taskBadgeTextSelected: {
+    color: "#FFFFFF",
+  },
+  drawerTask: {
+    minHeight: 48,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  drawerTaskActive: {
+    backgroundColor: royalAdmin.navyDeep,
+  },
+  drawerTaskIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  drawerTaskText: {
+    flex: 1,
+    color: royalAdmin.navyDeep,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  drawerTaskTextActive: {
+    color: "#FFFFFF",
+  },
   headerButton: {
     width: 44,
     height: 44,

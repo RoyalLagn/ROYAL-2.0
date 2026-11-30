@@ -79,7 +79,7 @@ export const adminNavigationGroups: { label: string; items: AdminNavigationItem[
     items: [
       { key: "subscriptions", label: "Subscriptions", route: "/subscriptions-admin", icon: WalletCards },
       { key: "payments", label: "Payments", route: "/payments-admin", icon: CreditCard },
-      { key: "finance", label: "Finance", route: "/AdminFinance", icon: HandCoins },
+      { key: "finance", label: "Revenue Center", route: "/AdminFinance", icon: HandCoins },
       { key: "referrals", label: "Referrals & Payouts", route: "/AdminReferrals", icon: WalletCards },
     ],
   },
@@ -120,6 +120,7 @@ export const adminWorkspaceRoutes = new Set([
   ...adminNavigationItems.map((item) => item.route),
   "/AdminVendorDetails",
   "/AdminVendorDeletionRequests",
+  "/AdminEquitySettings",
   "/AdminNotifications",
   "/VendorApplicationDetails",
   "/AdminProfile",
@@ -173,6 +174,7 @@ const crmDrillDownRoutes = new Set([
 export function adminNavigationKeyForPath(pathname: string): AdminNavigationKey {
   if (pathname === "/AdminVendorDetails") return "vendors";
   if (pathname === "/AdminVendorDeletionRequests") return "settings";
+  if (pathname === "/AdminEquitySettings") return "settings";
   if (pathname === "/VendorApplicationDetails") return "approvals";
   if (crmDrillDownRoutes.has(pathname)) return "crm";
   return adminNavigationItems.find((item) => item.route === pathname)?.key ?? "dashboard";

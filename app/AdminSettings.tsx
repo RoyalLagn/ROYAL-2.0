@@ -2,13 +2,14 @@ import React from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { Bell, ChevronRight, CircleHelp, FolderTree, MapPinned, PanelsTopLeft, ShieldCheck, Trash2, Users, WalletCards } from "lucide-react-native";
+import { Bell, ChevronRight, CircleHelp, FolderTree, MapPinned, PanelsTopLeft, Percent, ShieldCheck, Trash2, Users, WalletCards } from "lucide-react-native";
 import AdminFooter from "@/components/AdminFooter";
 import { AdminPageHeader } from "@/components/admin/ui/AdminPageHeader";
 import { ResponsiveContainer } from "@/components/responsive/ResponsiveContainer";
 import { useAdminAuth } from "@/context/AdminAuthContext";
 
 const destinations = [
+  { title: "Edit equity", description: "Manage partner percentages used for income allocation", route: "/AdminEquitySettings", icon: Percent },
   { title: "Admin notifications", description: "Review operational alerts and pending requests", route: "/AdminNotifications", icon: Bell },
   { title: "Hero Section", description: "Manage home page carousel slides", route: "/AdminHero", icon: PanelsTopLeft },
   { title: "Push Notifications", description: "Send announcements to customers and vendors", route: "/AdminPushNotifications", icon: Bell },
