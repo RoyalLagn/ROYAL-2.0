@@ -27,6 +27,7 @@ export const adminWorkspaceRoutes = new Set([
   "/AdminReferrals",
   "/AdminCrm",
   "/AdminHero",
+  "/AdminVideoGuides",
   "/AdminPushNotifications",
   "/AdminCategories",
   "/AdminLocations",

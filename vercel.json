@@ -30,7 +30,7 @@
       ]
     },
     {
-      "source": "/(admin-manifest\\.webmanifest|vendor-manifest\\.webmanifest|manifest\\.webmanifest|admin-install\\.html|vendor-install\\.html|install-app\\.html|app-install\\.js|admin\\.html)",
+      "source": "/(admin-manifest\\.webmanifest|team-manifest\\.webmanifest|vendor-manifest\\.webmanifest|manifest\\.webmanifest|admin-install\\.html|team-install\\.html|vendor-install\\.html|install-app\\.html|app-install\\.js|admin\\.html|team\\.html)",
       "headers": [
         {
           "key": "Cache-Control",
@@ -41,7 +41,11 @@
   ],
   "rewrites": [
     {
-      "source": "/((?:Admin[^/.]*|admin-[^/.]*|VendorApplications|VendorApplicationDetails|vendors-admin-listing|subscriptions-admin|payments-admin|team)/?)",
+      "source": "/((?:team|TeamPortal|TeamLogin|TeamMfaSetup|TeamMfaVerify)/?)",
+      "destination": "/team.html"
+    },
+    {
+      "source": "/((?:Admin[^/.]*|admin-[^/.]*|VendorApplications|VendorApplicationDetails|vendors-admin-listing|subscriptions-admin|payments-admin)/?)",
       "destination": "/admin.html"
     },
     {

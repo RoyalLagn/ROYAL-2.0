@@ -1,0 +1,20 @@
+{
+  "id": "/team-portal",
+  "name": "RoyalLagn Team Portal",
+  "short_name": "RL Team",
+  "description": "Secure RoyalLagn operations workspace for authorised team members.",
+  "start_url": "/TeamLogin?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F8F9FB",
+  "theme_color": "#06234D",
+  "orientation": "any",
+  "icons": [
+    { "src": "/admin-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/admin-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/admin-icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Team operations", "short_name": "Operations", "url": "/team", "icons": [{ "src": "/admin-icon-192.png", "sizes": "192x192" }] }
+  ]
+}

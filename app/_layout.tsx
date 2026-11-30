@@ -33,6 +33,8 @@ import { VendorSessionProvider } from '@/context/VendorSessionContext';
 import { NotificationProvider } from '@/context/NotificationContext';
 import { AdminAuthProvider } from '@/context/AdminAuthContext';
 import { AdminRouteGuard } from '@/components/auth/AdminRouteGuard';
+import { TeamAuthProvider } from '@/context/TeamAuthContext';
+import { TeamRouteGuard } from '@/components/auth/TeamRouteGuard';
 import { VendorAuthProvider, useVendorAuth } from '@/context/VendorAuthContext';
 import { VendorRouteGuard } from '@/components/auth/VendorRouteGuard';
 import { ResponsiveLayoutProvider } from '@/context/ResponsiveLayoutContext';
@@ -219,6 +221,7 @@ export default function RootLayout() {
           <PublicAuthProvider>
           <CategoryProvider>
             <AdminAuthProvider>
+              <TeamAuthProvider>
               <VendorAuthProvider>
                 <NotificationProvider>
                   <VendorSessionProvider>
@@ -241,10 +244,12 @@ export default function RootLayout() {
                                             <VendorWorkspaceShell>
                                               <View style={styles.stack}>
                                                 <AdminRouteGuard>
+                                                  <TeamRouteGuard>
                                                   <VendorRouteGuard>
                                                   <AppNavigator />
                                                   <GuideShortcut />
                                                   </VendorRouteGuard>
+                                                  </TeamRouteGuard>
                                                 </AdminRouteGuard>
                                               </View>
                                             </VendorWorkspaceShell>
@@ -263,6 +268,7 @@ export default function RootLayout() {
                   </VendorSessionProvider>
                 </NotificationProvider>
               </VendorAuthProvider>
+              </TeamAuthProvider>
             </AdminAuthProvider>
           </CategoryProvider>
           </PublicAuthProvider>

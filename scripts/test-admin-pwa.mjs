@@ -11,8 +11,8 @@ const manifest = JSON.parse(await readFile(new URL('../public/admin-manifest.web
 const source = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]).find(script => script.includes('syncPwaMetadata'));
 const rewrite = config.rewrites.find(route => route.destination === '/admin.html');
 const matcher = new RegExp(`^${rewrite.source}$`);
-for (const path of ['/AdminLogin', '/admin-dashboard', '/AdminProfile', '/VendorApplications', '/VendorApplicationDetails', '/subscriptions-admin', '/payments-admin', '/vendors-admin-listing', '/team']) assert.ok(matcher.test(path), `Admin document must cover ${path}`);
-for (const path of ['/', '/VendorGallery', '/vendor/photographer', '/Login', '/service-worker.js', '/admin-icon-192.png']) assert.ok(!matcher.test(path), `Admin rewrite must not intercept ${path}`);
+for (const path of ['/AdminLogin', '/admin-dashboard', '/AdminProfile', '/VendorApplications', '/VendorApplicationDetails', '/subscriptions-admin', '/payments-admin', '/vendors-admin-listing']) assert.ok(matcher.test(path), `Admin document must cover ${path}`);
+for (const path of ['/', '/team', '/TeamLogin', '/VendorGallery', '/vendor/photographer', '/Login', '/service-worker.js', '/admin-icon-192.png']) assert.ok(!matcher.test(path), `Admin rewrite must not intercept ${path}`);
 assert.equal((admin.match(/rel="manifest"/g) || []).length, 1);
 assert.match(admin, /id="royallagn-pwa-manifest" rel="manifest" href="\/admin-manifest.webmanifest"/);
 assert.match(admin, /id="royallagn-apple-touch-icon" rel="apple-touch-icon" href="\/admin-icon-192.png"/);
@@ -43,7 +43,7 @@ addEventListener: (name, fn) => { handlers[name] = fn; }, dispatchEvent: () => {
 context.window = context;
 vm.runInNewContext(source, context);
 assert.equal(nodes.manifest.href, '/manifest.webmanifest');
-for (const path of ['/AdminLogin', '/admin-dashboard', '/VendorApplicationDetails', '/payments-admin', '/team']) {
+for (const path of ['/AdminLogin', '/admin-dashboard', '/VendorApplicationDetails', '/payments-admin']) {
   context.history.pushState({}, '', path);
   assert.equal(nodes.manifest.href, '/admin-manifest.webmanifest');
   assert.equal(nodes.icon.href, '/admin-icon-192.png');

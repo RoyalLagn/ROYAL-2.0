@@ -28,6 +28,8 @@
     "locations:import-india-post": "node --env-file=.env scripts/import-india-post-pincodes.mjs",
     "test:app-install": "node scripts/test-app-install.mjs",
     "test:admin-pwa": "node scripts/test-admin-pwa.mjs",
+    "test:team-pwa": "node scripts/test-team-pwa.mjs",
+    "test:video-guides": "node scripts/test-video-guides.mjs",
     "test:regression-guards": "node scripts/test-regression-guards.mjs",
     "test:cloudinary-media": "node scripts/test-cloudinary-media-guards.mjs",
     "test:portfolio-upload-limits": "node scripts/test-portfolio-upload-limits.mjs",

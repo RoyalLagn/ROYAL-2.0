@@ -4,6 +4,7 @@ import {
   Bell,
   Building2,
   CircleHelp,
+  Clapperboard,
   ClipboardCheck,
   CreditCard,
   FileBarChart,
@@ -45,7 +46,8 @@ export type AdminNavigationKey =
   | "terms"
   | "privacy"
   | "settings"
-  | "help";
+  | "help"
+  | "videoGuides";
 
 export type AdminNavigationItem = {
   key: AdminNavigationKey;
@@ -93,6 +95,7 @@ export const adminNavigationGroups: { label: string; items: AdminNavigationItem[
     label: "Platform",
     items: [
       { key: "hero", label: "Hero Section", route: "/AdminHero", icon: PanelsTopLeft },
+      { key: "videoGuides", label: "Video Guide", route: "/AdminVideoGuides", icon: Clapperboard },
       { key: "push", label: "Push Notifications", route: "/AdminPushNotifications", icon: Bell },
       { key: "categories", label: "Categories", route: "/AdminCategories", icon: FolderTree },
       { key: "locations", label: "Locations", route: "/AdminGeoLocations", icon: MapPinned },

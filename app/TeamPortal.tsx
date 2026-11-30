@@ -35,12 +35,9 @@ import {
   Clock,
   Copy,
   ExternalLink,
-  Eye,
-  EyeOff,
   Filter,
   HandCoins,
   History,
-  Lock,
   LogOut,
   Menu,
   MessageCircle,
@@ -70,7 +67,8 @@ import { AdminPageHeader } from "@/components/admin/ui/AdminPageHeader";
 import { ResponsiveContainer } from "@/components/responsive/ResponsiveContainer";
 import { royalAdmin, royalAdminThemeVars } from "@/components/admin/dashboard/adminDashboardTheme";
 import { useAppTheme } from "@/components/ThemeProvider";
-import { TeamAuthProvider, useTeamAuth } from "@/context/TeamAuthContext";
+import { useTeamAuth } from "@/context/TeamAuthContext";
+import { TeamPwaInstallControl } from "@/components/team/TeamPwaInstallControl";
 import {
   TeamQueuesService,
   TeamPaymentDestinationItem,
@@ -135,35 +133,10 @@ function TeamPortalInner() {
     isMarketing,
     isManager,
     isAdmin,
-    signIn,
     signOut,
     refresh: refreshAuth,
   } = useTeamAuth();
 
-  // Embedded Team Sign In state
-  const [signInEmail, setSignInEmail] = useState("");
-  const [signInPassword, setSignInPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [signingIn, setSigningIn] = useState(false);
-  const [signInError, setSignInError] = useState<string | null>(null);
-
-  const handleSignInSubmit = async () => {
-    if (!signInEmail.trim()) {
-      setSignInError("Please enter your team email address.");
-      return;
-    }
-    if (!signInPassword) {
-      setSignInError("Please enter your password.");
-      return;
-    }
-    setSigningIn(true);
-    setSignInError(null);
-    const res = await signIn(signInEmail, signInPassword);
-    setSigningIn(false);
-    if (!res.success) {
-      setSignInError(res.error || "Unable to sign in. Please verify your credentials.");
-    }
-  };
 
   // Navigation tab state
   const [activeTab, setActiveTab] = useState<PortalTab>("overview");
@@ -895,120 +868,7 @@ function TeamPortalInner() {
   }
 
   if (!user) {
-    return (
-      <SafeAreaView className="flex-1 bg-background">
-        <ScrollView
-          contentContainerStyle={{ flexGrow: 1, justifyContent: "center", alignItems: "center", padding: 20 }}
-          keyboardShouldPersistTaps="handled"
-        >
-          <View className="w-full max-w-md bg-card border border-border rounded-3xl p-6 sm:p-8 shadow-sm">
-            {/* Header Badge */}
-            <View className="items-center mb-6">
-              <View className="w-14 h-14 rounded-2xl bg-primary/10 items-center justify-center mb-3">
-                <ShieldCheck size={28} color={pink} />
-              </View>
-              <Text className="text-foreground text-2xl font-bold text-center">RoyalLagn Team Portal</Text>
-              <Text className="text-muted-foreground text-xs text-center mt-1.5 leading-relaxed">
-                Sign in with your team credentials to access assigned queues, verifications, and workflows.
-              </Text>
-            </View>
-
-            {/* Error Message */}
-            {signInError ? (
-              <View className="mb-4 p-3 bg-red-500/10 border border-red-500/20 rounded-xl flex-row items-center gap-2.5">
-                <AlertCircle size={18} color="#DC2626" />
-                <Text className="text-red-600 dark:text-red-400 text-xs flex-1 font-medium leading-tight">
-                  {signInError}
-                </Text>
-              </View>
-            ) : null}
-
-            {/* Form Fields */}
-            <View className="gap-4">
-              <View>
-                <Text className="text-foreground text-xs font-semibold mb-1.5">Team Email</Text>
-                <TextInput
-                  value={signInEmail}
-                  onChangeText={(val) => {
-                    setSignInEmail(val);
-                    setSignInError(null);
-                  }}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  placeholder="name@royallagn.com"
-                  placeholderTextColor="#647B98"
-                  className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground text-sm font-medium"
-                />
-              </View>
-
-              <View>
-                <Text className="text-foreground text-xs font-semibold mb-1.5">Password</Text>
-                <View className="relative justify-center">
-                  <TextInput
-                    value={signInPassword}
-                    onChangeText={(val) => {
-                      setSignInPassword(val);
-                      setSignInError(null);
-                    }}
-                    secureTextEntry={!showPassword}
-                    placeholder="••••••••"
-                    placeholderTextColor="#647B98"
-                    onSubmitEditing={() => void handleSignInSubmit()}
-                    className="w-full h-12 pl-4 pr-11 rounded-xl border border-border bg-background text-foreground text-sm font-medium"
-                  />
-                  <Pressable
-                    onPress={() => setShowPassword(!showPassword)}
-                    className="absolute right-3.5 p-1"
-                    accessibilityLabel={showPassword ? "Hide password" : "Show password"}
-                  >
-                    {showPassword ? (
-                      <EyeOff size={18} color="#8A8589" />
-                    ) : (
-                      <Eye size={18} color="#8A8589" />
-                    )}
-                  </Pressable>
-                </View>
-              </View>
-
-              {/* Submit Button */}
-              <Pressable
-                onPress={() => void handleSignInSubmit()}
-                disabled={signingIn}
-                className={`mt-2 h-12 rounded-xl bg-primary items-center justify-center flex-row gap-2 active:opacity-90 ${
-                  signingIn ? "opacity-70" : ""
-                }`}
-              >
-                {signingIn ? (
-                  <>
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                    <Text className="text-white font-semibold text-sm">Signing in…</Text>
-                  </>
-                ) : (
-                  <>
-                    <Lock size={16} color="#FFFFFF" />
-                    <Text className="text-white font-semibold text-sm">Sign In to Team Portal</Text>
-                  </>
-                )}
-              </Pressable>
-            </View>
-
-            {/* Helper Notice */}
-            <View className="mt-6 pt-5 border-t border-border items-center">
-              <Text className="text-muted-foreground text-[11px] text-center leading-normal">
-                Team memberships are provisioned by your system administrator. If you do not have credentials, please contact your manager.
-              </Text>
-              <Pressable
-                onPress={() => router.replace("/(tabs)")}
-                className="mt-4 px-4 py-2 rounded-xl bg-card border border-border hover:bg-muted active:opacity-80"
-              >
-                <Text className="text-primary text-xs font-semibold">Return to RoyalLagn Home</Text>
-              </Pressable>
-            </View>
-          </View>
-        </ScrollView>
-      </SafeAreaView>
-    );
+    return <SafeAreaView className="flex-1 items-center justify-center" style={{ backgroundColor: royalAdmin.canvas }}><ActivityIndicator size="large" color={royalAdmin.navy} /></SafeAreaView>;
   }
 
   if (!isTeamMember) {
@@ -2115,17 +1975,7 @@ function TeamPortalInner() {
                   <Menu size={18} color={royalAdmin.navy} />
                   {totalPendingBadges > 0 ? <View style={styles.headerDot} /> : null}
                 </Pressable>
-                {isAdmin ? (
-                  <Pressable
-                    onPress={() => router.push("/admin-dashboard")}
-                    accessibilityRole="button"
-                    accessibilityLabel="Open admin console"
-                    style={styles.headerButtonWide}
-                  >
-                    <Building2 size={16} color={royalAdmin.navy} />
-                    {isSmall ? null : <Text style={styles.headerButtonText}>Admin</Text>}
-                  </Pressable>
-                ) : null}
+                <TeamPwaInstallControl compact={isSmall} />
                 <Pressable
                   onPress={() => void loadTabContent()}
                   accessibilityLabel="Refresh queue"
@@ -2652,19 +2502,7 @@ function TeamPortalInner() {
 
             {/* Drawer Footer Actions */}
             <View className="p-3.5 border-t border-border bg-card/80 gap-2">
-              {isAdmin && (
-                <Pressable
-                  onPress={() => {
-                    setSidebarOpen(false);
-                    router.push("/admin-dashboard");
-                  }}
-                  className="p-2.5 rounded-xl bg-background border border-border flex-row items-center gap-2 active:opacity-80"
-                >
-                  <Building2 size={15} color={pink} />
-                  <Text className="text-foreground text-xs font-bold flex-1">Admin Console</Text>
-                  <ChevronRight size={14} className="text-muted-foreground" />
-                </Pressable>
-              )}
+              <TeamPwaInstallControl compact={false} variant="drawer" />
 
               <Pressable
                 onPress={() => {
@@ -3909,9 +3747,5 @@ const styles = StyleSheet.create({
 });
 
 export default function TeamPortalScreen() {
-  return (
-    <TeamAuthProvider>
-      <TeamPortalInner />
-    </TeamAuthProvider>
-  );
+  return <TeamPortalInner />;
 }
