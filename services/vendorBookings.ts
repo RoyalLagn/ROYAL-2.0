@@ -543,6 +543,7 @@ export const VendorBookingService = {
     customerName: string;
     customerPhone: string;
     eventDate: string;
+    endDate?: string;
     eventType?: string;
     packageTitle?: string;
     totalAmount: number;
@@ -554,11 +555,12 @@ export const VendorBookingService = {
     if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(advance) || advance < 0 || advance > total) {
       throw new Error("Enter a valid booking total and received amount between zero and the total.");
     }
-    const { data, error } = await supabase.rpc("create_offline_booking", {
+    const { data, error } = await supabase.rpc("create_offline_booking_range", {
       p_vendor_id: input.vendorId,
       p_customer_name: input.customerName.trim(),
       p_customer_phone: input.customerPhone.replace(/\D/g, ""),
       p_event_date: input.eventDate,
+      p_end_date: input.endDate || input.eventDate,
       p_event_type: input.eventType || "Wedding",
       p_package_title: input.packageTitle || "Offline Booking",
       p_total_amount: total,

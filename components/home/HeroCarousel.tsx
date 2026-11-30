@@ -10,9 +10,6 @@ import { brandPalette } from "@/constants/brandPalette";
 import { fonts, typeScale } from "@/constants/typography";
 import { useAppTheme } from "@/components/ThemeProvider";
 
-/** Darker brand pink for small CTA text (WCAG AA on white text). */
-const PINK = brandPalette.light.primaryStrong;
-
 type HeroSlideView = {
   id: string;
   imageUri: string;
@@ -31,7 +28,7 @@ type HeroCarouselProps = {
 /**
  * Homepage hero carousel.
  * Shell is always a true 16:9 box driven by `width`. Media uses contain so the
- * full creative stays visible. Pink CTA button is restored on each slide.
+ * full creative stays visible. A compact translucent CTA sits on each slide.
  */
 export default function HeroCarousel({ width, desktop, radius: radiusOverride }: HeroCarouselProps) {
   const router = useRouter();
@@ -250,6 +247,7 @@ export default function HeroCarousel({ width, desktop, radius: radiusOverride }:
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`${slide.ctaLabel}: browse ${slide.categoryName}`}
+                hitSlop={8}
                 onPress={() => openSlide(slide)}
                 onPressIn={() => setPressedControl(`cta-${index}`)}
                 onPressOut={() => setPressedControl(null)}
@@ -377,32 +375,38 @@ const styles = StyleSheet.create({
   ctaWrap: {
     position: "absolute",
     zIndex: 2,
-    left: 0,
+    right: 0,
     bottom: 0,
-    paddingHorizontal: 20,
-    paddingBottom: 18,
+    alignItems: "flex-end",
+    paddingHorizontal: 12,
+    paddingBottom: 10,
   },
-  ctaWrapNarrow: { paddingHorizontal: 14, paddingBottom: 16 },
-  ctaWrapDesktop: { paddingHorizontal: 42, paddingBottom: 28 },
+  ctaWrapNarrow: { paddingHorizontal: 10, paddingBottom: 9 },
+  ctaWrapDesktop: { paddingHorizontal: 20, paddingBottom: 16 },
   cta: {
-    minHeight: 36,
-    alignSelf: "flex-start",
-    paddingHorizontal: 14,
+    minHeight: 32,
+    alignSelf: "flex-end",
+    paddingHorizontal: 10,
     borderRadius: 999,
-    backgroundColor: PINK,
+    backgroundColor: "rgba(190,24,93,0.50)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.42)",
     flexDirection: "row",
     alignItems: "center",
     gap: 3,
   },
-  ctaNarrow: { minHeight: 34, paddingHorizontal: 12 },
-  ctaHover: { transform: [{ translateY: -1 }], backgroundColor: "#9D174D" },
+  ctaNarrow: { minHeight: 30, paddingHorizontal: 9 },
+  ctaHover: { transform: [{ translateY: -1 }], backgroundColor: "rgba(157,23,77,0.68)" },
   ctaPressed: { opacity: 0.9, transform: [{ scale: 0.98 }] },
   ctaText: {
     color: brandPalette.light.primaryForeground,
     fontFamily: fonts.sans.bold,
-    fontSize: typeScale.bodyCompact,
+    fontSize: typeScale.metadata,
+    textShadowColor: "rgba(42,8,22,0.55)",
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
   },
-  ctaTextNarrow: { fontSize: typeScale.metadata },
+  ctaTextNarrow: { fontSize: typeScale.caption },
   indicators: {
     position: "absolute",
     zIndex: 4,

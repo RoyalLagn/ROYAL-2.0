@@ -90,11 +90,28 @@ test.describe("Paid PIN-code featured placement", () => {
     await page.goto("/VendorFeaturedPlacement");
     await expect(page.getByText("Be the first choice nearby")).toBeVisible();
     await expect(page.getByText("PIN 411062")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Change area PIN code" })).toBeVisible();
+    await expect(page.getByText("30-DAY DURATION")).toBeVisible();
     await expect(page.getByText("5/10 booked")).toBeVisible();
     await expect(page.getByText("Available", { exact: true })).toHaveCount(5);
     await expect(page.getByText(/Available now/)).toHaveCount(5);
     await expect(page.getByText(/of 30 days remaining/)).toHaveCount(5);
     await expect(page.getByRole("button", { name: "Pay ₹999 and feature my business in 411062" })).toBeEnabled();
+    await expect(page.getByTestId("featured-sticky-checkout")).toBeVisible();
+    await expect(page.getByText("Featured Vendors", { exact: true })).toBeVisible();
+  });
+
+  test("vendor can check another served area PIN before paying and the checkout stays visible", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installDummyVendor(page, 5);
+    await page.goto("/VendorFeaturedPlacement");
+    await page.getByRole("button", { name: "Change area PIN code" }).click();
+    await page.getByRole("textbox", { name: "Featured area PIN code" }).fill("411063");
+    await page.getByRole("button", { name: "Check area" }).click();
+    await expect(page.getByText("PIN 411063")).toBeVisible();
+    await page.getByText("10 slots availability").scrollIntoViewIfNeeded();
+    await expect(page.getByTestId("featured-sticky-checkout")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Pay ₹999 and feature my business in 411063" })).toBeVisible();
   });
 
   test("the tenth slot closes checkout", async ({ page }) => {

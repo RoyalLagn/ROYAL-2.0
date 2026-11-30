@@ -1,6 +1,6 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { BadgeCheck, MapPin, Star } from "lucide-react-native";
+import { BadgeCheck, MapPin, Sparkles, Star } from "lucide-react-native";
 import AnimatedPressable from "@/components/animated/AnimatedPressable";
 import FavoriteHeartButton from "@/components/favorites/FavoriteHeartButton";
 import SafeImage from "@/components/SafeImage";
@@ -16,6 +16,7 @@ type HomeVendorCardProps = {
   imageHeight: number;
   dark: boolean;
   nearbyLabel?: string | null;
+  featured?: boolean;
   favorite: boolean;
   fallbackSource: number;
   onOpen: () => void;
@@ -28,6 +29,7 @@ export default function HomeVendorCard({
   imageHeight,
   dark,
   nearbyLabel,
+  featured = false,
   favorite,
   fallbackSource,
   onOpen,
@@ -93,9 +95,16 @@ export default function HomeVendorCard({
               <Text style={styles.ratingText}>{vendor.rating}</Text>
               {!compact && vendor.reviews > 0 ? <Text style={styles.reviewText}>({vendor.reviews})</Text> : null}
             </View>
-            <View style={[styles.verifiedBadge, compact && styles.mediaBadgeCompact, { backgroundColor: colors.primaryStrong }]}>
-              <BadgeCheck size={12} color="#FFFFFF" strokeWidth={2.2} />
-              <Text style={styles.verifiedText}>Verified</Text>
+            <View
+              accessibilityLabel={featured ? "Featured vendor" : "Verified vendor"}
+              style={[
+                styles.verifiedBadge,
+                compact && styles.mediaBadgeCompact,
+                featured ? styles.featuredBadge : { backgroundColor: colors.primaryStrong },
+              ]}
+            >
+              {featured ? <Sparkles size={12} color="#3B2700" strokeWidth={2.2} /> : <BadgeCheck size={12} color="#FFFFFF" strokeWidth={2.2} />}
+              <Text style={featured ? styles.featuredText : styles.verifiedText}>{featured ? "Featured" : "Verified"}</Text>
             </View>
           </View>
         </View>
@@ -208,6 +217,8 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   verifiedText: { color: "#FFFFFF", fontFamily: fonts.sans.bold, fontSize: typeScale.caption },
+  featuredBadge: { backgroundColor: "#F7C948", borderColor: "#FFF2B2" },
+  featuredText: { color: "#3B2700", fontFamily: fonts.sans.bold, fontSize: typeScale.caption },
   info: { paddingHorizontal: 16, paddingTop: 15, paddingBottom: 16 },
   infoCompact: { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 13 },
   nameRow: { minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 },

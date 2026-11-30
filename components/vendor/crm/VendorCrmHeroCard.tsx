@@ -57,6 +57,7 @@ export interface VendorCrmHeroCardProps {
   averageRating?: number;
   reviewCount?: number;
   onPressReviews?: () => void;
+  compact?: boolean;
 }
 
 export default function VendorCrmHeroCard({
@@ -67,6 +68,7 @@ export default function VendorCrmHeroCard({
   averageRating,
   reviewCount,
   onPressReviews,
+  compact = false,
 }: VendorCrmHeroCardProps) {
   const { width } = useWindowDimensions();
   const { colorScheme } = useAppTheme();
@@ -81,7 +83,7 @@ export default function VendorCrmHeroCard({
       colors={isDark ? ["#2A1E27", "#1A161F", "#111827"] : ["#FFF0F5", "#FFF7FA", "#FFFFFF"]}
       start={{ x: 0, y: 0 }}
       end={{ x: 1, y: 1 }}
-      style={[styles.heroCard, isDark && styles.heroCardDark]}
+      style={[styles.heroCard, compact && styles.heroCardCompact, isDark && styles.heroCardDark]}
     >
       <View style={styles.heroContentRow}>
         <View style={styles.heroTextCol}>
@@ -92,7 +94,7 @@ export default function VendorCrmHeroCard({
             {vendorName}{" "}
             <Text style={{ fontSize: isDesktop ? 22 : 18 }}>👏</Text>
           </Text>
-          <Text numberOfLines={3} style={[styles.heroSub, isDark && styles.textMutedDark]}>
+          <Text numberOfLines={compact ? 1 : 3} style={[styles.heroSub, compact && styles.heroSubCompact, isDark && styles.textMutedDark]}>
             Track your business, manage bookings and grow with RoyalLagn.
           </Text>
 
@@ -133,7 +135,7 @@ export default function VendorCrmHeroCard({
         </View>
 
         {/* 3D DSLR Camera Illustration */}
-        <DslrCameraArt isSmall={!isDesktop} />
+        {!compact || width >= 480 ? <DslrCameraArt isSmall={!isDesktop} /> : null}
       </View>
     </LinearGradient>
   );
@@ -153,6 +155,10 @@ const styles = StyleSheet.create({
   },
   heroCardDark: {
     borderColor: "#374151",
+  },
+  heroCardCompact: {
+    padding: 12,
+    borderRadius: 16,
   },
   heroContentRow: {
     flexDirection: "row",
@@ -183,6 +189,9 @@ const styles = StyleSheet.create({
     color: "#6B7280",
     lineHeight: 17,
     marginBottom: 12,
+  },
+  heroSubCompact: {
+    marginBottom: 8,
   },
   textDark: {
     color: "#F9FAFB",

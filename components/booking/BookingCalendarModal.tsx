@@ -37,6 +37,7 @@ export type BookingCalendarModalProps = {
   initialStartDate?: string;
   initialEndDate?: string;
   dark?: boolean;
+  allowBlockedDates?: boolean;
   onClose: () => void;
   onConfirmDates: (selected: {
     startDate: string;
@@ -87,6 +88,7 @@ export default function BookingCalendarModal({
   initialStartDate,
   initialEndDate,
   dark = false,
+  allowBlockedDates = false,
   onClose,
   onConfirmDates,
 }: BookingCalendarModalProps) {
@@ -119,6 +121,7 @@ export default function BookingCalendarModal({
   const [availabilityMap, setAvailabilityMap] = useState<Record<string, EffectiveAvailabilityDay>>({});
   const [loadingAvail, setLoadingAvail] = useState(false);
   const [warningMessage, setWarningMessage] = useState("");
+  const [hasUserSelectedStart, setHasUserSelectedStart] = useState(false);
 
   const palette = useMemo(
     () => ({
@@ -153,6 +156,7 @@ export default function BookingCalendarModal({
       const [y, m] = start.split("-").map(Number);
       setCurrentMonthDate(new Date(y, m - 1, 1));
       setWarningMessage("");
+      setHasUserSelectedStart(false);
     }
   }, [visible, initialStartDate, initialEndDate, todayIso]);
 
@@ -237,11 +241,13 @@ export default function BookingCalendarModal({
     }
 
     if (hasBlocked) {
-      setWarningMessage("One or more dates in your selected range are already booked/blocked by this vendor.");
+      setWarningMessage(allowBlockedDates
+        ? "This selection includes an existing booking. Offline bookings may overlap; public online availability will remain blocked."
+        : "One or more dates in your selected range are already booked/blocked by this vendor.");
     } else {
       setWarningMessage("");
     }
-  }, [tempStart, tempEnd, availabilityMap]);
+  }, [tempStart, tempEnd, availabilityMap, allowBlockedDates]);
 
   // Month navigation
   const realCurrentMonth = useMemo(() => {
@@ -272,7 +278,7 @@ export default function BookingCalendarModal({
     }
 
     const dayInfo = availabilityMap[dayIso];
-    if (dayInfo?.bookingBlocked || dayInfo?.status === "blocked") {
+    if (!allowBlockedDates && (dayInfo?.bookingBlocked || dayInfo?.status === "blocked")) {
       Alert.alert(
         "Date Unavailable",
         `The vendor is already booked on ${formatDateLabel(dayIso)}. Please select an available date.`
@@ -282,9 +288,10 @@ export default function BookingCalendarModal({
 
     // Selection flow:
     // 1. If currently no start, or if a complete range is already selected: start fresh with tapped date
-    if (!tempStart || (tempStart && tempEnd && tempStart !== tempEnd)) {
+    if (!hasUserSelectedStart || !tempStart || (tempStart && tempEnd && tempStart !== tempEnd)) {
       setTempStart(dayIso);
       setTempEnd(dayIso);
+      setHasUserSelectedStart(true);
     } else {
       // 2. We have a single start date chosen
       if (dayIso > tempStart) {
@@ -306,6 +313,7 @@ export default function BookingCalendarModal({
     const newEnd = addDaysToIso(base, Math.max(0, daysCount - 1));
     setTempStart(base);
     setTempEnd(newEnd);
+    setHasUserSelectedStart(true);
   };
 
   const handleConfirm = () => {
@@ -313,7 +321,7 @@ export default function BookingCalendarModal({
     const finalEnd = tempEnd || tempStart;
     const days = calculateEventDays(tempStart, finalEnd);
 
-    if (warningMessage) {
+    if (warningMessage && !allowBlockedDates) {
       Alert.alert(
         "Blocked Date in Selection",
         "Your chosen date range includes a booked date. Do you want to adjust your dates?",
@@ -563,6 +571,8 @@ export default function BookingCalendarModal({
                     style={[styles.dayCellWrapper, { width: cellSize, height: cellSize }]}
                   >
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${formatDateLabel(dayIso)} · ${isBlocked ? "Booked" : isTentative ? "Tentative" : "Available"}${isInRange ? " · Selected" : ""}`}
                       disabled={isPast}
                       onPress={() => handleDayPress(dayIso)}
                       style={[
@@ -607,9 +617,9 @@ export default function BookingCalendarModal({
 
             {/* Warning Message if blocked date in selection */}
             {warningMessage ? (
-              <View style={[styles.warningBox, { backgroundColor: dark ? "#3C1F1F" : "#FEF2F2", borderColor: "#EF4444" }]}>
-                <CircleAlert size={16} color="#DC2626" style={{ marginRight: 6 }} />
-                <Text style={[styles.warningText, { color: dark ? "#FCA5A5" : "#991B1B" }]}>
+              <View style={[styles.warningBox, { backgroundColor: allowBlockedDates ? (dark ? "#3B2F1F" : "#FFFBEB") : (dark ? "#3C1F1F" : "#FEF2F2"), borderColor: allowBlockedDates ? "#F59E0B" : "#EF4444" }]}>
+                <CircleAlert size={16} color={allowBlockedDates ? "#D97706" : "#DC2626"} style={{ marginRight: 6 }} />
+                <Text style={[styles.warningText, { color: allowBlockedDates ? (dark ? "#FCD34D" : "#92400E") : (dark ? "#FCA5A5" : "#991B1B") }]}>
                   {warningMessage}
                 </Text>
               </View>

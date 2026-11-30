@@ -5,6 +5,7 @@ import { bookingDate, inVendorPeriod, validVendorPeriod, vendorReportSeries, sum
 import { revenueDateKey } from "@/lib/adminRevenue";
 import { VendorPeriodSelector, VendorBookingSummary } from "@/components/vendor/VendorBookingSummary";
 import AddOfflineBookingModal from "@/components/vendor/AddOfflineBookingModal";
+import VendorExpenseEntryModal from "@/components/vendor/VendorExpenseEntryModal";
 import React, { useCallback, useMemo, useState } from "react";
 import {
   Modal,
@@ -16,7 +17,7 @@ import {
   View,
 } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
-import { ShieldAlert } from "lucide-react-native";
+import { CalendarPlus, ReceiptText, ShieldAlert } from "lucide-react-native";
 import { useAppTheme } from "@/components/ThemeProvider";
 import { useVendorWorkspace } from "@/hooks/useVendorWorkspace";
 import { getMyFeaturedPlacements, type FeaturedPlacement } from "@/services/featuredVendorPlacements";
@@ -57,6 +58,7 @@ export default function VendorDashboard() {
   const [periodMode, setPeriodMode] = useState<VendorPeriodMode>("monthly");
   const [periodKey, setPeriodKey] = useState(today.slice(0,7));
   const [showOffline, setShowOffline] = useState(false);
+  const [showExpense, setShowExpense] = useState(false);
   const [featuredPlacements, setFeaturedPlacements] = useState<FeaturedPlacement[]>([]);
   const vendorBookings = useMemo(() => report.bookings.filter(b => inVendorPeriod(bookingDate(b), periodMode, periodKey)), [report.bookings, periodMode, periodKey]);
   const periodValid = validVendorPeriod(periodMode, periodKey);
@@ -184,6 +186,7 @@ export default function VendorDashboard() {
       </Modal>
 
       {data.vendor?.id ? <AddOfflineBookingModal visible={showOffline} vendorId={data.vendor.id} onClose={()=>setShowOffline(false)} onSuccess={()=>{ void refreshReport(); void refresh(); }} /> : null}
+      {data.vendor?.id ? <VendorExpenseEntryModal visible={showExpense} vendorId={data.vendor.id} onClose={()=>setShowExpense(false)} onSuccess={()=>{ void refreshReport(); void refresh(); }} /> : null}
       {/* Main Dashboard Content Area */}
       <View style={styles.mainColumn}>
         {/* Scrollable Dashboard Grid */}
@@ -216,6 +219,7 @@ export default function VendorDashboard() {
                   averageRating={data.stats?.averageRating}
                   reviewCount={data.stats?.reviewCount}
                   onPressReviews={() => router.push("/VendorReviews" as any)}
+                  compact={!isDesktop}
                 />
               </View>
 
@@ -223,15 +227,19 @@ export default function VendorDashboard() {
                 <VendorCrmPlanCard
                   planName={planName}
                   accessStatus={accessStatus}
+                  compact={!isDesktop}
                 />
               </View>
             </View>
           </VendorDashboardReveal>
 
-          <VendorPeriodSelector mode={periodMode} value={periodKey} onMode={changePeriodMode} onValue={setPeriodKey} />
+          <VendorPeriodSelector mode={periodMode} value={periodKey} onMode={changePeriodMode} onValue={setPeriodKey} compact={!isDesktop} />
           {error ? <Text style={{color:"#B4234D"}}>{error}</Text> : null}
           {!periodValid ? <Text style={{color:"#B4234D"}}>Enter a valid {periodMode === "monthly" ? "month (YYYY-MM)" : "year (YYYY)"}.</Text> : report.error ? <AnimatedPressable accessibilityRole="button" onPress={()=>void report.refresh()}><Text style={{color:"#B4234D"}}>{report.error} · Retry</Text></AnimatedPressable> : report.loading ? <Text style={{color:isDark?"#FFF":"#625768"}}>Loading booking records…</Text> : null}
-          <View style={{flexDirection:"row",flexWrap:"wrap",gap:12}}><AnimatedPressable accessibilityRole="button" onPress={()=>setShowOffline(true)} style={{minHeight:44,padding:14,borderRadius:12,backgroundColor:"#C71654"}}><Text style={{color:"#FFFFFF",fontWeight:"700"}}>＋ Add Offline Booking</Text></AnimatedPressable><AnimatedPressable accessibilityRole="button" onPress={()=>router.push("/VendorReports")}><Text style={{color:isDark?"#FFF":"#C71654",padding:12}}>Download Report →</Text></AnimatedPressable><AnimatedPressable accessibilityRole="button" onPress={()=>router.push("/VendorExpenses")}><Text style={{color:isDark?"#FFF":"#C71654",padding:12}}>＋ Expenses</Text></AnimatedPressable></View>
+          <View style={styles.primaryActions}>
+            <AnimatedPressable accessibilityRole="button" onPress={()=>setShowOffline(true)} style={[styles.primaryAction, isDark && styles.primaryActionDark]}><CalendarPlus size={18} color="#C71654" /><Text style={[styles.primaryActionText, isDark && styles.textDark]}>Add offline booking</Text></AnimatedPressable>
+            <AnimatedPressable accessibilityRole="button" onPress={()=>setShowExpense(true)} style={[styles.primaryAction, isDark && styles.primaryActionDark]}><ReceiptText size={18} color="#C71654" /><Text style={[styles.primaryActionText, isDark && styles.textDark]}>Add expense</Text></AnimatedPressable>
+          </View>
           {reportReady ? <>
           <VendorBookingSummary bookings={vendorBookings} />
           <VendorNetSummary bookings={vendorBookings} expenses={expensesForPeriod(report.expenses,periodMode,periodKey)} />
@@ -364,6 +372,36 @@ const styles = StyleSheet.create({
   col: {
     flex: 1,
     minWidth: 0,
+  },
+  primaryActions: {
+    flexDirection: "row",
+    gap: 10,
+    width: "100%",
+  },
+  primaryAction: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 48,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#F3B3CB",
+    backgroundColor: "#FFFFFF",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+  },
+  primaryActionDark: {
+    backgroundColor: "#201D26",
+    borderColor: "#554959",
+  },
+  primaryActionText: {
+    color: "#7A173A",
+    fontSize: 12,
+    fontWeight: "800",
+    flexShrink: 1,
+    textAlign: "center",
   },
   textDark: {
     color: "#F9FAFB",

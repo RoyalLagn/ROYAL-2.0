@@ -26,6 +26,8 @@ import { brandPalette } from "@/constants/brandPalette";
 import { typeScale, fonts } from "@/constants/typography";
 import { VendorTransactionsService } from "@/services/vendorTransactions";
 import { useAppFeedback } from "@/context/AppFeedbackContext";
+import BookingCalendarModal from "@/components/booking/BookingCalendarModal";
+import { calculateEventDays } from "@/lib/bookingCalculations";
 
 const EVENT_TYPES = [
   "Wedding",
@@ -79,6 +81,8 @@ export default function AddOfflineBookingModal({
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [eventDate, setEventDate] = useState(() => initialDate || isoToday());
+  const [endDate, setEndDate] = useState(() => initialDate || isoToday());
+  const [showCalendar, setShowCalendar] = useState(false);
   const [eventType, setEventType] = useState("Wedding");
   const [packageTitle, setPackageTitle] = useState("");
   const [totalAmount, setTotalAmount] = useState("");
@@ -91,8 +95,9 @@ export default function AddOfflineBookingModal({
 
   useEffect(() => {
     if (visible) {
-      if (initialDate) setEventDate(initialDate);
-      else setEventDate(isoToday());
+      const nextDate = initialDate || isoToday();
+      setEventDate(nextDate);
+      setEndDate(nextDate);
     }
   }, [visible, initialDate]);
 
@@ -124,8 +129,8 @@ export default function AddOfflineBookingModal({
       Alert.alert("Phone Required", "Please enter a valid 10-digit mobile number.");
       return;
     }
-    if (!eventDate || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) {
-      Alert.alert("Invalid Date", "Please enter event date in YYYY-MM-DD format.");
+    if (!eventDate || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate) || !endDate || endDate < eventDate) {
+      Alert.alert("Invalid Dates", "Please choose a valid event date range.");
       return;
     }
     if (numTotal <= 0) {
@@ -145,6 +150,7 @@ export default function AddOfflineBookingModal({
         customerName: customerName.trim(),
         customerPhone: cleanPhone,
         eventDate,
+        endDate,
         eventType,
         packageTitle: packageTitle.trim() || `${eventType} Package`,
         totalAmount: numTotal,
@@ -184,7 +190,9 @@ export default function AddOfflineBookingModal({
     amber: "#D97706",
   }), [isDark]);
 
-  return (
+  const selectedDays = calculateEventDays(eventDate, endDate);
+
+  return <>
     <AnimatedBottomSheet
       visible={visible}
       onRequestClose={onClose}
@@ -263,18 +271,19 @@ export default function AddOfflineBookingModal({
           <Text style={[styles.sectionLabel, { color: colors.pink }]}>2. EVENT & SERVICE</Text>
 
           <View style={styles.inputGroup}>
-            <Text style={[styles.inputLabel, { color: colors.text }]}>Event Date (YYYY-MM-DD) *</Text>
-            <View style={[styles.inputWrap, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Text style={[styles.inputLabel, { color: colors.text }]}>Event Dates *</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Choose offline booking dates"
+              onPress={() => setShowCalendar(true)}
+              style={[styles.inputWrap, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            >
               <Calendar size={18} color={colors.muted} />
-              <TextInput
-                value={eventDate}
-                onChangeText={setEventDate}
-                placeholder="YYYY-MM-DD"
-                placeholderTextColor={colors.muted}
-                maxLength={10}
-                style={[styles.input, { color: colors.text }]}
-              />
-            </View>
+              <View style={styles.dateSelectionText}>
+                <Text style={[styles.datePrimary, { color: colors.text }]}>{eventDate}{endDate !== eventDate ? ` → ${endDate}` : ""}</Text>
+                <Text style={[styles.dateSecondary, { color: colors.muted }]}>{selectedDays} {selectedDays === 1 ? "day" : "days"} · Tap to view availability</Text>
+              </View>
+            </Pressable>
           </View>
 
           <View style={styles.inputGroup}>
@@ -497,7 +506,20 @@ export default function AddOfflineBookingModal({
         </Pressable>
       </View>
     </AnimatedBottomSheet>
-  );
+    <BookingCalendarModal
+      visible={showCalendar}
+      vendorId={vendorId}
+      initialStartDate={eventDate}
+      initialEndDate={endDate}
+      dark={isDark}
+      allowBlockedDates
+      onClose={() => setShowCalendar(false)}
+      onConfirmDates={({ startDate, endDate: selectedEnd }) => {
+        setEventDate(startDate);
+        setEndDate(selectedEnd);
+      }}
+    />
+  </>;
 }
 
 const styles = StyleSheet.create({
@@ -582,6 +604,9 @@ const styles = StyleSheet.create({
     fontSize: typeScale.body,
     paddingVertical: 0,
   },
+  dateSelectionText: { flex: 1, minWidth: 0 },
+  datePrimary: { fontSize: 13, fontWeight: "700" },
+  dateSecondary: { fontSize: 11, marginTop: 2 },
   chipsRow: {
     gap: 8,
     paddingVertical: 4,
