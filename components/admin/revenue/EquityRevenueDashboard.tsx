@@ -1,3 +1,5 @@
+import { adminErrorMessage } from "@/services/adminErrors";
+import { currentSubscribers } from "@/lib/currentSubscribers";
 import type { DashboardPeriod } from "@/lib/adminDashboardPeriod";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Modal, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
@@ -116,7 +118,7 @@ export function EquityRevenueDashboard({ royal = false, dashboardPeriod }: { roy
   const netAfterTax = profitBeforeTax - recordedTax;
   const afterTaxAllocations = validSplit ? allocateEquity(Math.max(0, netAfterTax), members.map(member => ({id:member.id,name:member.name,equity_percentage:Number(member.percentage)}))) : [];
   const bookingRows = useMemo(() => selectedPayments.filter((payment) => payment.source === "booking" && (bookingFilter === "cancelled" ? /cancel|reject|refund/i.test(payment.business_status || "") || payment.refunded_amount > 0 : /complete|confirm|accept/i.test(payment.business_status || ""))), [bookingFilter, selectedPayments]);
-  const subscriberRows = useMemo(() => selectedSubscriptions.filter((item) => subscriberFilter === "all" || item.plan_name.toLowerCase().includes(subscriberFilter)), [selectedSubscriptions, subscriberFilter]);
+  const subscriberRows = useMemo(() => currentSubscribers(dataset.subscriptions).filter((item) => subscriberFilter === "all" || item.plan_name.toLowerCase().includes(subscriberFilter)), [dataset.subscriptions, subscriberFilter]);
   const featuredRows = useMemo(() => selectedPayments.filter((payment) => payment.source === "featured"), [selectedPayments]);
   const featuredAreas = useMemo(() => ["All", ...Array.from(new Set(featuredRows.map((item) => item.area || "Unspecified"))).sort()], [featuredRows]);
   const visibleFeaturedRows = featuredArea === "All" ? featuredRows : featuredRows.filter((item) => (item.area || "Unspecified") === featuredArea);
@@ -129,7 +131,7 @@ export function EquityRevenueDashboard({ royal = false, dashboardPeriod }: { roy
       if (expenseDate < selectedPeriodStart || expenseDate > selectedPeriodEnd) throw new Error(`Choose an expense date within ${period.label}.`);
       await AdminRevenueService.addExpense({ name: expenseName, amount: Number(expenseAmount), occurredOn: expenseDate });
       setExpenseName(""); setExpenseAmount(""); await load();
-    } catch (cause) { setCostError(cause instanceof Error ? cause.message : "Unable to save the expense."); }
+    } catch (cause) { setCostError(adminErrorMessage(cause, "Unable to save the expense.")); }
     finally { setCostSaving(false); }
   };
   const saveTax = async () => {
@@ -137,7 +139,7 @@ export function EquityRevenueDashboard({ royal = false, dashboardPeriod }: { roy
     try {
       await AdminRevenueService.addPercentageTax({ name: taxName, rate: Number(taxRate), taxableBase: profitBeforeTax, periodStart: selectedPeriodStart, periodEnd: selectedPeriodEnd });
       setTaxName(""); setTaxRate(""); await load();
-    } catch (cause) { setCostError(cause instanceof Error ? cause.message : "Unable to save the tax."); }
+    } catch (cause) { setCostError(adminErrorMessage(cause, "Unable to save the tax.")); }
     finally { setCostSaving(false); }
   };
 
@@ -215,7 +217,7 @@ export function EquityRevenueDashboard({ royal = false, dashboardPeriod }: { roy
 
       {activeView === "subscription" ? <><SourceMetric title="Subscription revenue" value={sourceTotals.subscription.net} count={selectedSubscriptions.length} /><FilterTabs tabs={[{key:"all",label:"All"},{key:"premium",label:"Premium"},{key:"free",label:"Free"}]} selected={subscriberFilter} onSelect={(value) => setSubscriberFilter(value as typeof subscriberFilter)} />
         <SectionTitle title="Subscribers" subtitle={`${subscriberRows.length} subscriber(s) · select a row for full details`} />
-        {subscriberRows.length ? subscriberRows.map((item) => <Pressable key={item.id} accessibilityRole="button" onPress={() => setSelectedSubscriber(item)} className="min-h-16 py-3 border-b border-border flex-row items-center gap-3"><View className="w-10 h-10 rounded-xl bg-primary/10 items-center justify-center"><Crown size={17} color={PINK} /></View><View className="flex-1"><Text className="text-foreground text-sm font-semibold">{item.vendor_name}</Text><Text className="text-muted-foreground text-xs mt-1">{item.plan_name} · {formatDay(revenueDateKey(item.created_at))}</Text></View><Text className="text-primary text-xs font-bold">View details</Text></Pressable>) : <EmptyRows message="No subscribers match this filter and period." />}
+        {subscriberRows.length ? subscriberRows.map((item) => <Pressable key={item.id} accessibilityRole="button" onPress={() => setSelectedSubscriber(item)} className="min-h-16 py-3 border-b border-border flex-row items-center gap-3"><View className="w-10 h-10 rounded-xl bg-primary/10 items-center justify-center"><Crown size={17} color={PINK} /></View><View className="flex-1"><Text className="text-foreground text-sm font-semibold">{item.vendor_name}</Text><Text className="text-muted-foreground text-xs mt-1">{item.plan_name} · {formatDay(revenueDateKey(item.created_at))}</Text></View><Text className="text-primary text-xs font-bold">View details</Text></Pressable>) : <EmptyRows message="No current subscribers match this filter." />}
       </> : null}
 
       {activeView === "featured" ? <><SourceMetric title="Featured vendors revenue" value={sourceTotals.featured.net} count={featuredRows.length} /><FilterTabs tabs={featuredAreas.map((area) => ({key:area,label:area}))} selected={featuredArea} onSelect={setFeaturedArea} />

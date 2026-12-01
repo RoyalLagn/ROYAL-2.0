@@ -72,7 +72,7 @@
           }
           currentInstallRole = role;
           manifest.href = team ? "/team-manifest.webmanifest" : admin ? "/admin-manifest.webmanifest" : vendor ? "/vendor-manifest.webmanifest" : "/manifest.webmanifest";
-          appleTouchIcon.href = team || admin ? "/admin-icon-192.png" : "/icon-180.png";
+          appleTouchIcon.href = team ? "/team-icon-192.png" : admin ? "/admin-icon-192.png" : "/icon-180.png";
           themeColor.content = team || admin ? "#06234D" : "#E91E63";
           document.querySelector('meta[name="apple-mobile-web-app-title"]').content = team ? "RL Team" : admin ? "RL Admin" : vendor ? "RL Vendor" : "RoyalLagn";
           const canonical = document.querySelector('link[rel="canonical"]');

@@ -1,3 +1,4 @@
+import { assertMediaUnreferenced, destroyCloudinaryAsset, extractCloudinaryPublicId } from "../_shared/cloudinaryAdmin.ts";
 import { corsHeaders, json, requireEnv, serviceClient } from "../_shared/subscriptions.ts";
 import { deleteClipMediaAssets } from "../_shared/clipMedia.ts";
 
@@ -35,6 +36,11 @@ Deno.serve(async (request) => {
           }))),
         });
         if (!response.ok) throw new Error(`Expo push returned ${response.status}`);
+        const result = await response.json();
+        const tickets = Array.isArray(result.data) ? result.data : [result.data];
+        if (tickets.some((ticket) => !ticket || ticket.status === "error")) {
+          throw new Error("Expo rejected one or more notification deliveries");
+        }
         pushesSent += job.tokens.length;
       } catch (caught) {
         pushError = caught instanceof Error ? caught.message : "Push delivery failed";
@@ -60,5 +66,24 @@ Deno.serve(async (request) => {
     if (deleted) clipsDeleted += 1;
   }
 
-  return json({ success: true, lifecycle: data, policy, pushesSent, clipsDeleted });
+  let photosDeleted = 0;
+  const { data: photos, error: photoError } = await service.rpc("list_pending_portfolio_deletions");
+  if (photoError) return json({ error: photoError.message }, 500);
+  for (const photo of photos ?? []) {
+    let deletionError: string | null = null;
+    try {
+      await assertMediaUnreferenced(photo.secure_url);
+      const publicId = extractCloudinaryPublicId(photo.secure_url);
+      if (!publicId || publicId !== photo.public_id) throw new Error("Portfolio asset identity mismatch");
+      await destroyCloudinaryAsset(publicId, "image");
+      photosDeleted += 1;
+    } catch (caught) {
+      deletionError = caught instanceof Error ? caught.message : "Photo storage deletion failed";
+    }
+    const { error: completionError } = await service.rpc("complete_portfolio_deletion", {
+      target_media_id: photo.media_id, error_message: deletionError,
+    });
+    if (completionError) return json({ error: completionError.message }, 500);
+  }
+  return json({ success: true, lifecycle: data, policy, pushesSent, clipsDeleted, photosDeleted });
 });

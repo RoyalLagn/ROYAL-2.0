@@ -5,6 +5,17 @@
   "outputDirectory": "dist",
   "redirects": [
     {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "team.royallagn.com"
+        }
+      ],
+      "destination": "/TeamLogin",
+      "permanent": false
+    },
+    {
       "source": "/vendors/:slug",
       "destination": "/vendor/:slug",
       "permanent": true

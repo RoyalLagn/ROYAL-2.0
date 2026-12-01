@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 export function teamPwaShell(shell) {
   return shell
     .replace(/(<link[^>]*id="royallagn-pwa-manifest"[^>]*href=")[^"]+/, "$1/team-manifest.webmanifest")
-    .replace(/(<link[^>]*id="royallagn-apple-touch-icon"[^>]*href=")[^"]+/, "$1/admin-icon-192.png")
+    .replace(/(<link[^>]*id="royallagn-apple-touch-icon"[^>]*href=")[^"]+/, "$1/team-icon-192.png")
     .replace(/(<meta name="apple-mobile-web-app-title" content=")[^"]+/, "$1RL Team")
     .replace(/(<meta name="theme-color" content=")[^"]+/, "$1#06234D")
     .replace(/(<meta name="robots" content=")[^"]+/, "$1noindex, nofollow")

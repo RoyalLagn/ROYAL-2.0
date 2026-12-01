@@ -79,7 +79,7 @@ export const AdminRevenueService = {
         .gte("verified_at", start).lt("verified_at", end).order("verified_at").order("id").range(from, to)),
       fetchAllRows((from, to) => supabase.from("vendor_subscriptions")
         .select("id,vendor_id,status,access_source,start_date,expiry_date,created_at,vendors(business_name),subscription_plans!vendor_subscriptions_plan_id_fkey(name)")
-        .gte("created_at", start).lt("created_at", end).order("created_at").order("id").range(from, to)),
+        .order("created_at", { ascending: false }).order("id").range(from, to)),
       fetchAllRows((from, to) => inWindow(supabase.from("vendor_bookings")
         .select("id,vendor_id,source,package_title,booking_fee_amount,advance_amount,referral_commission_amount,booking_status,payment_status,refund_status,refund_amount,razorpay_order_id,razorpay_payment_id,payment_method,paid_at,created_at,gateway_fee_minor,gateway_tax_minor,vendors(business_name,city)")
         .eq("source", "online").in("payment_status", ["paid_advance", "paid_booking_fee", "paid", "refunded"]))

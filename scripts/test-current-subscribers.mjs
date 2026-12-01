@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import { currentSubscribers } from '../lib/currentSubscribers.ts';
+const now = Date.parse('2026-12-01T00:00:00Z');
+const expired = {vendor_id:'vendor-a',created_at:'2026-09-01',status:'active',plan_name:'Premium',expiry_date:'2026-10-01',access_source:'paid_subscription'};
+assert.equal(currentSubscribers([expired],now)[0].plan_name,'Free');
+assert.equal(currentSubscribers([{...expired,expiry_date:new Date(now).toISOString()}],now)[0].plan_name,'Free');
+const renewal={...expired,created_at:'2026-11-01',expiry_date:'2027-01-01'};
+assert.deepEqual(currentSubscribers([expired,renewal],now),[renewal]);
+const fallback={...renewal,created_at:'2026-11-02',plan_name:'Free',expiry_date:null,access_source:'free_fallback'};
+assert.deepEqual(currentSubscribers([expired,renewal,fallback],now),[fallback]);
+assert.deepEqual(currentSubscribers([{...renewal,status:'pending'}],now),[]);
+console.log('PASS: expiry boundary, expired downgrade, renewal, fallback and one row per vendor.');

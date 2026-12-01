@@ -15,8 +15,8 @@ type TeamPwaWindow = Window & {
 
 function isStandalone() {
   if (Platform.OS !== "web" || typeof window === "undefined") return false;
-  return window.matchMedia("(display-mode: standalone)").matches
-    || Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
+  return window.location.hostname === "team.royallagn.com" && (window.matchMedia("(display-mode: standalone)").matches
+    || Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone));
 }
 
 export function TeamPwaInstallControl({ compact, variant = "header" }: { compact: boolean; variant?: "header" | "drawer" }) {
@@ -52,6 +52,11 @@ export function TeamPwaInstallControl({ compact, variant = "header" }: { compact
 
   const install = useCallback(async () => {
     if (installed) return;
+    const teamOrigin = process.env.EXPO_PUBLIC_TEAM_PORTAL_ORIGIN;
+    if (teamOrigin && window.location.origin !== new URL(teamOrigin).origin) {
+      window.location.assign(new URL("/team-install.html", teamOrigin).href);
+      return;
+    }
     if (!installPrompt) {
       window.location.assign("/team-install.html");
       return;
@@ -63,6 +68,8 @@ export function TeamPwaInstallControl({ compact, variant = "header" }: { compact
       if (choice.outcome === "accepted") setInstalled(true);
       setInstallPrompt(null);
       (window as TeamPwaWindow).__royalLagnTeamInstallPrompt = null;
+    } catch {
+      window.location.assign("/team-install.html");
     } finally {
       setInstalling(false);
     }

@@ -8,13 +8,17 @@ import { DateField } from "@/components/admin/crm/ui/DateField";
 import { AdminPageHeader } from "@/components/admin/ui/AdminPageHeader";
 import { AdminErrorState, AdminLoadingState } from "@/components/admin/ui/AdminState";
 import { ResponsiveContainer } from "@/components/responsive/ResponsiveContainer";
-import { useAdminDashboard } from "@/context/AdminDashboardContext";
+import { AdminDashboardProvider, useAdminDashboard } from "@/context/AdminDashboardContext";
 import { allocateEquity, revenueDateKey } from "@/lib/adminRevenue";
 import { AdminReportService, reportFinancials, type AdminReportData } from "@/services/adminReportService";
 import { adminErrorMessage } from "@/services/adminErrors";
 import { adminPalette } from "@/theme";
 
 export default function AdminReports() {
+  return <AdminDashboardProvider><AdminReportsContent /></AdminDashboardProvider>;
+}
+
+function AdminReportsContent() {
   const { periodMode, setPeriodMode, periodDay, setPeriodDay, period } = useAdminDashboard();
   const [data, setData] = useState<AdminReportData | null>(null);
   const [loading, setLoading] = useState(true);
