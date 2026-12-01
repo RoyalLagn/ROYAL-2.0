@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { CalendarDays, Check, ChevronLeft, Clock3, MapPin, ShieldCheck, Sparkles } from "lucide-react-native";
 import VendorHeader from "@/components/vendor/VendorHeader";
@@ -32,12 +32,23 @@ export default function VendorFeaturedPlacement() {
   const colors = vendorTheme[colorScheme];
   const workspace = useVendorWorkspace();
   const vendor = workspace.data.vendor;
-  const pincode = /^[1-9][0-9]{5}$/.test(vendor?.pincode ?? "") ? vendor.pincode : "";
+  const businessPincode = /^[1-9][0-9]{5}$/.test(vendor?.pincode ?? "") ? vendor.pincode : "";
+  const [pincode, setPincode] = useState("");
+  const [pincodeDraft, setPincodeDraft] = useState("");
+  const [editingPincode, setEditingPincode] = useState(false);
+  const [pincodeError, setPincodeError] = useState<string | null>(null);
   const [inventory, setInventory] = useState<FeaturedInventory | null>(null);
   const [placements, setPlacements] = useState<FeaturedPlacement[]>([]);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!pincode && businessPincode) {
+      setPincode(businessPincode);
+      setPincodeDraft(businessPincode);
+    }
+  }, [businessPincode, pincode]);
 
   const load = useCallback(async () => {
     if (!vendor?.id || !pincode) { setLoading(false); return; }
@@ -62,6 +73,34 @@ export default function VendorFeaturedPlacement() {
   const activeDaysRemaining = remainingDaysCount(active?.ends_at);
   const remaining = inventory?.remaining ?? 0;
   const slotCardBasis: "18.6%" | "31.5%" | "48%" = width >= 900 ? "18.6%" : width >= 620 ? "31.5%" : "48%";
+  const estimatedDates = useMemo(() => {
+    const startsAt = new Date();
+    const endsAt = new Date(startsAt);
+    endsAt.setDate(endsAt.getDate() + 30);
+    return { startsAt, endsAt };
+  }, []);
+  const durationStart = active?.starts_at ? new Date(active.starts_at) : estimatedDates.startsAt;
+  const durationEnd = active?.ends_at ? new Date(active.ends_at) : estimatedDates.endsAt;
+  const canPurchase = Boolean(pincode) && !active && !loading && !paying && remaining > 0 && !error && !editingPincode;
+
+  const openPincodeEditor = () => {
+    setPincodeDraft(pincode || businessPincode);
+    setPincodeError(null);
+    setEditingPincode(true);
+  };
+  const applyPincode = () => {
+    const next = pincodeDraft.trim();
+    if (!/^[1-9][0-9]{5}$/.test(next)) {
+      setPincodeError("Enter a valid 6-digit area PIN code.");
+      return;
+    }
+    setInventory(null);
+    setError(null);
+    setLoading(true);
+    setPincode(next);
+    setPincodeError(null);
+    setEditingPincode(false);
+  };
 
   const purchase = async () => {
     if (!vendor?.id || !pincode || active || remaining < 1) return;
@@ -79,7 +118,7 @@ export default function VendorFeaturedPlacement() {
 
   return <View style={[styles.page, { backgroundColor: colors.background }]}>
     <VendorHeader />
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.back()} style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
         <ChevronLeft size={18} color={colors.text} /><Text style={[styles.backText, { color: colors.text }]}>Vendor dashboard</Text>
       </Pressable>
@@ -100,7 +139,13 @@ export default function VendorFeaturedPlacement() {
 
       {pincode ? <View style={styles.inventory}>
         <View style={[styles.areaPanel, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <View style={styles.areaTop}><View style={[styles.pinIcon, { backgroundColor: colors.surfaceSoft }]}><MapPin size={20} color={colors.pink} /></View><View style={styles.flex}><Text style={[styles.areaLabel, { color: colors.muted }]}>YOUR FEATURED AREA</Text><Text style={[styles.areaValue, { color: colors.text }]}>PIN {pincode}</Text></View></View>
+          <View style={styles.areaTop}><View style={[styles.pinIcon, { backgroundColor: colors.surfaceSoft }]}><MapPin size={20} color={colors.pink} /></View><View style={styles.flex}><Text style={[styles.areaLabel, { color: colors.muted }]}>YOUR FEATURED AREA</Text><Text style={[styles.areaValue, { color: colors.text }]}>PIN {pincode}</Text></View>{!active ? <Pressable accessibilityRole="button" accessibilityLabel="Change area PIN code" onPress={openPincodeEditor} style={({ pressed }) => [styles.changePinButton, { borderColor: colors.border, backgroundColor: colors.surfaceSoft }, pressed && styles.pressed]}><Text style={[styles.changePinText, { color: colors.pink }]}>Change area PIN code</Text></Pressable> : null}</View>
+          {editingPincode ? <View style={[styles.pinEditor, { borderTopColor: colors.border }]}><Text style={[styles.pinHelper, { color: colors.muted }]}>Choose your business PIN or one of your registered service-area PIN codes.</Text><View style={styles.pinInputRow}><TextInput value={pincodeDraft} onChangeText={(value) => { setPincodeDraft(value.replace(/\D/g, "").slice(0, 6)); setPincodeError(null); }} keyboardType="number-pad" maxLength={6} placeholder="6-digit PIN code" placeholderTextColor={colors.muted} accessibilityLabel="Featured area PIN code" style={[styles.pinInput, { color: colors.text, borderColor: pincodeError ? colors.destructive : colors.border, backgroundColor: colors.background }]} /><Pressable accessibilityRole="button" onPress={applyPincode} style={({ pressed }) => [styles.applyPinButton, { backgroundColor: colors.pink }, pressed && styles.pressed]}><Text style={styles.applyPinText}>Check area</Text></Pressable><Pressable accessibilityRole="button" onPress={() => { setEditingPincode(false); setPincodeError(null); }} style={styles.cancelPinButton}><Text style={[styles.cancelPinText, { color: colors.muted }]}>Cancel</Text></Pressable></View>{pincodeError ? <Text accessibilityRole="alert" style={[styles.pinError, { color: colors.destructive }]}>{pincodeError}</Text> : null}</View> : null}
+        </View>
+
+        <View style={[styles.durationPanel, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View style={[styles.pinIcon, { backgroundColor: colors.surfaceSoft }]}><CalendarDays size={20} color={colors.pink} /></View>
+          <View style={styles.flex}><Text style={[styles.areaLabel, { color: colors.muted }]}>{active ? "ACTIVE DURATION" : "30-DAY DURATION"}</Text><Text style={[styles.durationValue, { color: colors.text }]}>{dateLabel(durationStart.toISOString())} — {dateLabel(durationEnd.toISOString())}</Text><Text style={[styles.durationHint, { color: colors.muted }]}>{active ? "Your verified placement dates" : "Starts after today’s verified payment and continues for 30 days"}</Text></View>
         </View>
 
         {active ? <View accessibilityRole="summary" style={[styles.activeOverview, { backgroundColor: `${colors.success}0D`, borderColor: `${colors.success}66` }]}>
@@ -145,10 +190,6 @@ export default function VendorFeaturedPlacement() {
             <Text style={[styles.checkoutTitle, { color: colors.text }]}>Reserve your area</Text>
             {["Featured placement for customers in your PIN code", "Fair daily rotation among active featured vendors", "One clear payment—no change to your main subscription"].map((copy) => <View key={copy} style={styles.benefit}><Check size={16} color={colors.success} /><Text style={[styles.benefitText, { color: colors.text }]}>{copy}</Text></View>)}
             <View style={[styles.secureRow, { borderTopColor: colors.border }]}><ShieldCheck size={16} color={colors.muted} /><Text style={[styles.secureText, { color: colors.muted }]}>Secure checkout powered by Razorpay</Text></View>
-            <Pressable disabled={loading || paying || remaining < 1 || Boolean(error)} accessibilityRole="button" accessibilityLabel={`Pay ₹${FEATURED_PLACEMENT_PRICE} and feature my business in ${pincode}`} onPress={() => void purchase()}
-              style={({ pressed, hovered, focused }) => [styles.payButton, { backgroundColor: colors.pink }, (hovered || focused) && styles.lift, pressed && styles.pressed, (loading || paying || remaining < 1 || Boolean(error)) && styles.disabled]}>
-              {paying ? <ActivityIndicator color="#FFF" /> : <Sparkles size={18} color="#FFF" />}<Text style={styles.payText}>{paying ? "Opening secure checkout…" : remaining < 1 ? "All spots booked" : `Pay ₹${FEATURED_PLACEMENT_PRICE} & get featured`}</Text>
-            </Pressable>
           </>
         </View> : null}
       </View> : null}
@@ -156,11 +197,14 @@ export default function VendorFeaturedPlacement() {
       {error ? <View accessibilityRole="alert" style={[styles.error, { backgroundColor: `${colors.destructive}12` }]}><Text style={[styles.errorText, { color: colors.destructive }]}>{error}</Text><Pressable onPress={() => void load()}><Text style={[styles.retry, { color: colors.pink }]}>Try again</Text></Pressable></View> : null}
       <Text style={[styles.terms, { color: colors.muted }]}>Placement begins after verified payment and runs for 30 days. Your business must remain active, verified, public, and available in this PIN code.</Text>
     </ScrollView>
+    {pincode && !active ? <View testID="featured-sticky-checkout" style={[styles.stickyCheckout, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+      <View style={styles.stickyInner}><View style={styles.stickySummary}><Text style={[styles.stickyPrice, { color: colors.text }]}>₹{FEATURED_PLACEMENT_PRICE}</Text><Text numberOfLines={1} style={[styles.stickyMeta, { color: colors.muted }]}>PIN {pincode} · {dateLabel(estimatedDates.startsAt.toISOString())} – {dateLabel(estimatedDates.endsAt.toISOString())}</Text></View><Pressable disabled={!canPurchase} accessibilityRole="button" accessibilityLabel={`Pay ₹${FEATURED_PLACEMENT_PRICE} and feature my business in ${pincode}`} onPress={() => void purchase()} style={({ pressed, hovered, focused }) => [styles.stickyPayButton, { backgroundColor: colors.pink }, (hovered || focused) && styles.lift, pressed && styles.pressed, !canPurchase && styles.disabled]}>{paying ? <ActivityIndicator color="#FFF" /> : <Sparkles size={18} color="#FFF" />}<Text style={styles.payText}>{paying ? "Opening secure checkout…" : remaining < 1 && !loading ? "All spots booked" : editingPincode ? "Confirm area PIN first" : `Pay ₹${FEATURED_PLACEMENT_PRICE} & get featured`}</Text></Pressable></View>
+    </View> : null}
   </View>;
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1 }, content: { width: "100%", maxWidth: 1080, alignSelf: "center", padding: 16, paddingTop: 18, paddingBottom: 40 },
+  page: { flex: 1 }, scroll: { flex: 1 }, content: { width: "100%", maxWidth: 1080, alignSelf: "center", padding: 16, paddingTop: 18, paddingBottom: 28 },
   back: { minHeight: 44, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 5, marginBottom: 14 }, backText: { fontSize: typeScale.caption, fontWeight: "700" },
   hero: { borderWidth: 1, borderRadius: 16, padding: 20, gap: 16, marginBottom: 16 }, heroDesktop: { minHeight: 170, flexDirection: "row", alignItems: "center", padding: 28 },
   heroIcon: { width: 56, height: 56, borderRadius: 16, alignItems: "center", justifyContent: "center" }, heroCopy: { flex: 1, minWidth: 0 },
@@ -168,7 +212,10 @@ const styles = StyleSheet.create({
   priceBlock: { minWidth: 128 }, price: { fontSize: 34, lineHeight: 40, fontWeight: "800", fontVariant: ["tabular-nums"] }, priceSuffix: { fontSize: typeScale.caption, marginTop: 2 },
   notice: { borderWidth: 1, borderRadius: 16, padding: 16, flexDirection: "row", alignItems: "center", gap: 12 }, noticeTitle: { fontSize: typeScale.body, fontWeight: "700" }, noticeText: { fontSize: typeScale.caption, marginTop: 4 },
   inventory: { gap: 16 }, areaPanel: { borderWidth: 1, borderRadius: 16, padding: 20 }, slotsPanel: { borderWidth: 1, borderRadius: 16, padding: 20 }, checkoutPanel: { borderWidth: 1, borderRadius: 16, padding: 20 },
-  areaTop: { flexDirection: "row", alignItems: "center", gap: 12 }, pinIcon: { width: 46, height: 46, borderRadius: 14, alignItems: "center", justifyContent: "center" }, flex: { flex: 1, minWidth: 0 },
+  areaTop: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 12 }, pinIcon: { width: 46, height: 46, borderRadius: 14, alignItems: "center", justifyContent: "center" }, flex: { flex: 1, minWidth: 0 },
+  changePinButton: { minHeight: 44, borderWidth: 1, borderRadius: 13, paddingHorizontal: 14, alignItems: "center", justifyContent: "center" }, changePinText: { fontSize: typeScale.caption, fontWeight: "800" },
+  pinEditor: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 16, paddingTop: 16 }, pinHelper: { fontSize: typeScale.caption, lineHeight: 18, marginBottom: 10 }, pinInputRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }, pinInput: { minHeight: 46, minWidth: 170, flexGrow: 1, borderWidth: 1, borderRadius: 13, paddingHorizontal: 14, fontSize: typeScale.body, fontWeight: "700", fontVariant: ["tabular-nums"] }, applyPinButton: { minHeight: 46, borderRadius: 13, paddingHorizontal: 16, alignItems: "center", justifyContent: "center" }, applyPinText: { color: "#FFF", fontSize: typeScale.caption, fontWeight: "800" }, cancelPinButton: { minHeight: 44, paddingHorizontal: 10, alignItems: "center", justifyContent: "center" }, cancelPinText: { fontSize: typeScale.caption, fontWeight: "700" }, pinError: { fontSize: typeScale.caption, marginTop: 8 },
+  durationPanel: { borderWidth: 1, borderRadius: 16, padding: 20, flexDirection: "row", alignItems: "center", gap: 12 }, durationValue: { fontSize: typeScale.cardTitle, lineHeight: typeLeading.cardTitle, fontWeight: "800", marginTop: 3, fontVariant: ["tabular-nums"] }, durationHint: { fontSize: typeScale.caption, lineHeight: 18, marginTop: 3 },
   areaLabel: { fontSize: typeScale.caption, fontWeight: "700", letterSpacing: 0.8 }, areaValue: { fontSize: typeScale.cardTitle, fontWeight: "700", marginTop: 3 }, loader: { marginVertical: 28 },
   activeOverview: { borderWidth: 1, borderRadius: 16, padding: 20 }, activeOverviewTop: { flexDirection: "row", alignItems: "flex-start", gap: 12 }, activeOverviewIcon: { width: 46, height: 46, borderRadius: 14, alignItems: "center", justifyContent: "center" }, activeOverviewTitle: { fontSize: typeScale.sectionTitle, lineHeight: typeLeading.sectionTitle, fontWeight: "700" }, activeOverviewCopy: { fontSize: typeScale.bodyCompact, lineHeight: typeLeading.bodyCompact, marginTop: 3, maxWidth: 600 },
   activeLiveBadge: { minHeight: 32, borderRadius: 16, paddingHorizontal: 11, flexDirection: "row", alignItems: "center", gap: 7 }, liveDot: { width: 7, height: 7, borderRadius: 4 }, activeLiveText: { fontSize: typeScale.caption, fontWeight: "700" },
@@ -184,6 +231,7 @@ const styles = StyleSheet.create({
   checkoutTitle: { fontSize: typeScale.cardTitle, fontWeight: "700", marginBottom: 15 }, benefit: { flexDirection: "row", alignItems: "flex-start", gap: 9, marginBottom: 11 }, benefitText: { flex: 1, fontSize: typeScale.caption, lineHeight: 19 },
   secureRow: { borderTopWidth: StyleSheet.hairlineWidth, flexDirection: "row", alignItems: "center", gap: 7, paddingTop: 14, marginTop: 5 }, secureText: { fontSize: typeScale.caption },
   payButton: { minHeight: 52, borderRadius: 15, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 18, shadowColor: "#7D3D58", shadowOffset: { width: 0, height: 7 }, shadowOpacity: 0.16, shadowRadius: 16, elevation: 3 }, payText: { color: "#FFF", fontSize: typeScale.bodyCompact, fontWeight: "700" },
+  stickyCheckout: { flexShrink: 0, borderTopWidth: 1, paddingHorizontal: 16, paddingVertical: 10, shadowColor: "#4A2737", shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.09, shadowRadius: 14, elevation: 8 }, stickyInner: { width: "100%", maxWidth: 1080, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 12 }, stickySummary: { flex: 1, minWidth: 0 }, stickyPrice: { fontSize: typeScale.sectionTitle, lineHeight: typeLeading.sectionTitle, fontWeight: "900", fontVariant: ["tabular-nums"] }, stickyMeta: { fontSize: typeScale.caption, lineHeight: typeLeading.caption, marginTop: 1 }, stickyPayButton: { minHeight: 50, minWidth: 230, borderRadius: 15, paddingHorizontal: 20, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, shadowColor: "#7D3D58", shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.16, shadowRadius: 12, elevation: 3 },
   error: { borderRadius: 14, padding: 14, flexDirection: "row", alignItems: "center", gap: 12, marginTop: 16 }, errorText: { flex: 1, fontSize: typeScale.caption }, retry: { fontSize: typeScale.caption, fontWeight: "700" }, terms: { fontSize: typeScale.caption, lineHeight: 18, textAlign: "center", marginTop: 18, paddingHorizontal: 12 },
   smallButton: { minHeight: 44, borderRadius: 13, paddingHorizontal: 13, alignItems: "center", justifyContent: "center" }, smallButtonText: { fontSize: typeScale.caption, fontWeight: "700" },
   lift: { transform: [{ translateY: -1 }], shadowOpacity: 0.2 }, pressed: { transform: [{ scale: 0.97 }], opacity: 0.9 }, disabled: { opacity: 0.45 },

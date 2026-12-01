@@ -1,4 +1,3 @@
-import AdminGuideSettings from "@/components/guides/AdminGuideSettings";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -102,7 +101,7 @@ export default function AdminHelp() {
         <ResponsiveContainer>
           <AdminPageHeader
             title="Help & Support"
-            subtitle="Manage support contacts and separate public/vendor video guides"
+            subtitle="Manage support contacts shown across public and vendor help pages"
           />
 
           <View className="bg-card border border-border rounded-2xl overflow-hidden" style={styles.surface}>
@@ -239,7 +238,6 @@ export default function AdminHelp() {
               </View>
             )}
           </View>
-          <AdminGuideSettings />
         </ResponsiveContainer>
       </ScrollView>
       <AdminFooter activeTab="profile" />

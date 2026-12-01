@@ -1,6 +1,6 @@
 import BookingLocationPicker from "@/components/booking/BookingLocationPicker";
 import {useBookingReferralLink,prepareBookingReferral,setBookingReferralLink} from "@/services/bookingReferral";
-import { isPerDayPackage, calculateEventDays } from "@/lib/bookingCalculations";
+import { calculateEventDays } from "@/lib/bookingCalculations";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -294,12 +294,11 @@ export default function BookingCheckoutModal({
 
   const addOnsList = useMemo(() => Object.values(selectedAddOns), [selectedAddOns]);
 
-  // Financial calculations with multi-day days multiplier & duration awareness
+  // Every selected package is charged for every selected event day.
   const packageItemBreakdown = useMemo(() => {
     return packagesList.map((pkg, idx) => {
       const unitPrice = Number(pkg.discounted_price ?? pkg.price ?? 0);
-      const isPerDay = isPerDayPackage(pkg);
-      const daysApplied = isPerDay ? Math.max(1, totalDays) : 1;
+      const daysApplied = Math.max(1, totalDays);
       const subtotal = Math.round(unitPrice * daysApplied);
       return {
         id: pkg.id || `pkg_${idx}`,
@@ -307,7 +306,7 @@ export default function BookingCheckoutModal({
         unitPrice,
         daysApplied,
         subtotal,
-        isPerDay,
+        isPerDay: true,
         durationLabel: pkg.duration_label,
       };
     });
@@ -815,7 +814,7 @@ export default function BookingCheckoutModal({
                 </View>
                 <Text style={[styles.packageItemPrice, { color: palette.text }]}>
                   {money(Number(pkg.discounted_price ?? pkg.price ?? 0))}
-                  {isPerDayPackage(pkg) && totalDays > 1 ? ` × ${totalDays}d` : ""}
+                  {totalDays > 1 ? ` × ${totalDays}d` : ""}
                 </Text>
               </View>
             ))}
@@ -1004,12 +1003,21 @@ export default function BookingCheckoutModal({
             style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}
           >
             <View style={styles.cardHeaderRow}>
-              <View style={styles.cardHeaderLeft}>
-                <Lock size={16} color={PINK} />
-                <Text style={[styles.cardTitle, { color: palette.text }]}>Booking Details & Confidential Info</Text>
+              <View style={[styles.cardHeaderLeft, { flex: 1, alignItems: "flex-start" }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.cardTitle, { color: palette.text }]}>Complete your booking</Text>
+                  <Text style={[styles.formIntroText, { color: palette.muted }]}>Required fields are marked with *. Your details stay private until the vendor accepts.</Text>
+                </View>
               </View>
-              <View style={[styles.pillGreen, { backgroundColor: "rgba(236, 72, 153, 0.1)" }]}>
-                <Text style={[styles.pillGreenText, { color: PINK }]}>SECURE ESCROW</Text>
+            </View>
+
+            <View style={styles.formSectionHeader}>
+              <View style={[styles.formSectionIcon, { backgroundColor: dark ? "#251820" : "#FFF0F5" }]}>
+                <Lock size={15} color={PINK} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.formSectionTitle, { color: palette.text }]}>Your details</Text>
+                <Text style={[styles.formSectionHint, { color: palette.muted }]}>How the vendor and RoyalLagn can reach you</Text>
               </View>
             </View>
 
@@ -1043,7 +1051,7 @@ export default function BookingCheckoutModal({
               ) : null}
             </View>
 
-            <View style={styles.fieldRow}>
+            <View style={styles.fieldStack}>
               <View
                 onLayout={(e) => { fieldYCoords.current.contactNumber = e.nativeEvent.layout.y; }}
                 style={[styles.fieldGroup, { flex: 1 }]}
@@ -1181,6 +1189,17 @@ export default function BookingCheckoutModal({
               ) : null}
             </View>
 
+            <View style={[styles.formSectionDivider, { backgroundColor: palette.border }]} />
+            <View style={styles.formSectionHeader}>
+              <View style={[styles.formSectionIcon, { backgroundColor: dark ? "#251820" : "#FFF0F5" }]}>
+                <MapPin size={15} color={PINK} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.formSectionTitle, { color: palette.text }]}>Event details</Text>
+                <Text style={[styles.formSectionHint, { color: palette.muted }]}>Tell the vendor where and what to prepare for</Text>
+              </View>
+            </View>
+
             {/* Service Location — Google Maps */}
             <View
               onLayout={(e) => { fieldYCoords.current.serviceMapUrl = e.nativeEvent.layout.y; }}
@@ -1192,7 +1211,7 @@ export default function BookingCheckoutModal({
                   Service Location — Google Maps *
                 </Text>
               </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Select service location on map" onPress={()=>setLocationPickerVisible(true)} style={{alignSelf:"flex-start",paddingVertical:12,paddingHorizontal:14,minHeight:44,borderRadius:10,borderWidth:1,borderColor:PINK}}><Text style={{color:PINK,fontWeight:"700"}}>Select Location</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Select service location on map" onPress={()=>setLocationPickerVisible(true)} style={[styles.locationButton, !desktop && styles.locationButtonMobile, { borderColor: PINK, backgroundColor: dark ? "#251820" : "#FFF0F5" }]}><MapPin size={15} color={PINK} /><Text style={{color:PINK,fontWeight:"700",fontSize:13}}>Choose location on map</Text></Pressable>
               <TextInput
                 accessibilityLabel="Service location Google Maps URL"
                 ref={mapUrlInputRef}
@@ -1263,6 +1282,17 @@ export default function BookingCheckoutModal({
                   <Text style={styles.inlineErrorText}>{fieldErrors.bookingDescription}</Text>
                 </View>
               ) : null}
+            </View>
+
+            <View style={[styles.formSectionDivider, { backgroundColor: palette.border }]} />
+            <View style={styles.formSectionHeader}>
+              <View style={[styles.formSectionIcon, { backgroundColor: dark ? "#251820" : "#FFF0F5" }]}>
+                <Sparkles size={15} color={PINK} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.formSectionTitle, { color: palette.text }]}>Preferences</Text>
+                <Text style={[styles.formSectionHint, { color: palette.muted }]}>Choose the occasion and add any optional requests</Text>
+              </View>
             </View>
 
             {/* Occasion / Event Type Selector */}
@@ -1354,7 +1384,7 @@ export default function BookingCheckoutModal({
                   When Will I Get Vendor Contact Details?
                 </Text>
                 <Text style={[styles.privacyDesc, { color: palette.muted }]}>
-                  After you pay the RoyalLagn booking fee, your booking will be sent for vendor confirmation. Once the vendor accepts, their contact details will be unlocked on your booking ticket. If the vendor rejects your booking, you are eligible for a full refund of your RoyalLagn booking fee. Our team will process your refund, and you can track its status in My Bookings.
+                  Pay the RoyalLagn booking fee to send your request. The vendor&apos;s contact details unlock after acceptance. If they reject, your booking fee is eligible for a full refund that you can track in My Bookings.
                 </Text>
               </View>
             </View>
@@ -1575,7 +1605,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 12,
+    marginBottom: 16,
   },
   cardHeaderLeft: {
     flexDirection: "row",
@@ -1583,8 +1613,42 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   cardTitle: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: "800",
+  },
+  formIntroText: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 3,
+    paddingRight: 4,
+  },
+  formSectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 14,
+  },
+  formSectionIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  formSectionTitle: {
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: "800",
+  },
+  formSectionHint: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    marginTop: 1,
+  },
+  formSectionDivider: {
+    height: 1,
+    marginTop: 6,
+    marginBottom: 18,
   },
   pillGreen: {
     backgroundColor: "#ECFDF5",
@@ -1639,43 +1703,49 @@ const styles = StyleSheet.create({
     marginVertical: 10,
   },
   fieldGroup: {
-    marginBottom: 12,
+    marginBottom: 16,
   },
   fieldRow: {
     flexDirection: "row",
     gap: 12,
   },
+  fieldStack: {
+    gap: 0,
+  },
   inputLabel: {
-    fontSize: 11,
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: "700",
-    marginBottom: 5,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
+    marginBottom: 7,
   },
   input: {
     borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 12,
     fontSize: 14,
+    minHeight: 48,
   },
   textArea: {
     borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 12,
     fontSize: 14,
-    minHeight: 64,
+    minHeight: 76,
+    textAlignVertical: "top",
   },
   eventTypePills: {
     gap: 8,
     paddingVertical: 4,
   },
   eventPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 10,
+    minHeight: 40,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 12,
     borderWidth: 1,
+    justifyContent: "center",
   },
   eventPillText: {
     fontSize: 12,
@@ -1862,7 +1932,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginTop: 6,
+    minHeight: 44,
+    marginTop: 2,
     marginBottom: 4,
   },
   checkboxText: {
@@ -1874,7 +1945,7 @@ const styles = StyleSheet.create({
     gap: 10,
     padding: 12,
     borderRadius: 12,
-    marginTop: 14,
+    marginTop: 8,
     borderWidth: 1,
   },
   privacyTitle: {
@@ -1883,8 +1954,24 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   privacyDesc: {
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  locationButton: {
+    minHeight: 46,
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 4,
+  },
+  locationButtonMobile: {
+    alignSelf: "stretch",
   },
   disclaimerBox: {
     flexDirection: "row",

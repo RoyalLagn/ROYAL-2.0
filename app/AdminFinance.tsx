@@ -72,7 +72,7 @@ export default function AdminFinance() {
     {([ ["actual", "Actual revenue"], ["planning", "Planning model (estimates)"] ] as const).map(([key, label]) => <Pressable key={key} accessibilityRole="tab" aria-selected={view === key} onPress={() => setView(key)} style={{ padding: 12, borderRadius: 12, backgroundColor: view === key ? "#092C68" : "#E5EAF2" }}><Text style={{ color: view === key ? "#FFFFFF" : "#092C68", fontWeight: "700" }}>{label}</Text></Pressable>)}
   </View>;
   if (view === "actual") return <SafeAreaView style={{ flex: 1, backgroundColor: "#F5F8FC" }} edges={["top", "left", "right"]}>
-    <AdminPageHeader title="Finance" subtitle="Actual collected revenue from Supabase" />
+    <AdminPageHeader title="Revenue Center" subtitle="Bookings, subscriptions, featured vendors and combined partner allocation" />
     {switcher}
     <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 1600, alignSelf: "center", padding: 16, paddingBottom: 90 }}><EquityRevenueDashboard royal /></ScrollView>
     <AdminFooter activeTab="finance" />

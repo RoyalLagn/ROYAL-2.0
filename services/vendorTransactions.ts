@@ -381,6 +381,7 @@ export const VendorTransactionsService = {
       customerName: input.customerName.trim(),
       customerPhone: input.customerPhone.trim(),
       eventDate: input.eventDate,
+      endDate: input.endDate || input.eventDate,
       eventType: input.eventType || "Wedding",
       packageTitle: input.packageTitle?.trim() || "Offline Booking",
       totalAmount: total,

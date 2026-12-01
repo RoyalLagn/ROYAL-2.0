@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import {isPerDayBookingPackage} from '../supabase/functions/_shared/bookingPriceRules.ts';
 import {webcrypto} from 'node:crypto';
-async function load(name,globals){let handler;const source=await readFile(new URL(`../supabase/functions/${name}/index.ts`,import.meta.url),'utf8');const code=ts.transpileModule(source.replace(/^import[\s\S]*?from\s*["'][^"']+["'];\s*/gm,''),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;vm.runInNewContext(code,{Deno:{serve(fn){handler=fn;}},Request,Response,crypto:webcrypto,console:{error(){},warn(){}},corsHeaders:{},json:(v,status=200)=>Response.json(v,{status}),errorMessage:e=>e.message||'error',isPerDayBookingPackage,...globals});return body=>handler(new Request('https://fixture.invalid',{method:'POST',headers:{'x-razorpay-signature':'valid','x-razorpay-event-id':'evt_fixture'},body:JSON.stringify(body)}));}
+async function load(name,globals){let handler;const source=await readFile(new URL(`../supabase/functions/${name}/index.ts`,import.meta.url),'utf8');const code=ts.transpileModule(source.replace(/^import[\s\S]*?from\s*["'][^"']+["'];\s*/gm,''),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;vm.runInNewContext(code,{Deno:{serve(fn){handler=fn;},env:{get(name){return globals.__env?.[name];}}},Request,Response,crypto:webcrypto,btoa,console:{error(){},warn(){}},corsHeaders:{},json:(v,status=200)=>Response.json(v,{status}),errorMessage:e=>e.message||'error',isPerDayBookingPackage,...globals});return body=>handler(new Request('https://fixture.invalid',{method:'POST',headers:{authorization:'Bearer fixture-user','x-razorpay-signature':'valid','x-razorpay-event-id':'evt_fixture'},body:JSON.stringify(body)}));}
 // Webhook uses exactly the same payment finalizer as the checkout, rejects mismatches, and retries DB errors.
 let entity={id:'pay_fixture',order_id:'order_fixture',amount:50000,currency:'INR',status:'captured',method:'upi',fee:1180,tax:180};
 const observedCosts=[];
@@ -40,8 +40,8 @@ assert.equal((await order({...input,referralToken:'valid-proof',referralCode:'RL
 
 extraPackages=[{...pkg,id:'second',title:'Hourly service',price:2000,duration_label:'10 hours'},{...pkg,id:'fixed',title:'Fixed event',price:5000,price_type:'fixed',duration_label:'per event'}];
 assert.equal((await order({...input,endDate:'2027-06-04',selectedPackageIds:['pkg','second','fixed']})).status,200);
-assert.equal(payload.total_amount,45200,'all daily packages must multiply; fixed package/add-on apply once');
-assert.equal(payload.selected_packages[0].subtotal,32000);assert.equal(payload.selected_packages[1].subtotal,8000);assert.equal(payload.selected_packages[2].subtotal,5000);extraPackages=[];
+assert.equal(payload.total_amount,60200,'every selected package must multiply by event days; add-ons apply once');
+assert.equal(payload.selected_packages[0].subtotal,32000);assert.equal(payload.selected_packages[1].subtotal,8000);assert.equal(payload.selected_packages[2].subtotal,20000);extraPackages=[];
 caller=null;assert.equal((await order(input)).status,401);caller='other';assert.equal((await order(input)).status,403);caller='customer';
 pkg.is_active=false;assert.equal((await order(input)).status,400);pkg.is_active=true;
 assert.equal((await order({...input,startDate:'2027-02-30'})).status,400);
@@ -50,3 +50,13 @@ reserveFails=true;const previous=orderCalls;assert.equal((await order(input)).st
 saveFails=true;assert.equal((await order(input)).status,500);saveFails=false;
 pkg.price=1000;const calls=orderCalls;assert.equal((await order({...input,addOns:[]})).status,200);assert.equal(orderCalls,calls,'zero fee called Razorpay');assert.equal(payload.customer_id,'customer');
 console.log('PASS: booking order — authoritative pricing, owner validation, inactive package/date/conflict rejection, DB write failure and zero-fee customer ownership (mocked gateway/database).');
+
+// Admin automatic refund calls Razorpay once, records the provider result, and respects an in-flight idempotent claim.
+let refundClaimMode='new',providerCalls=0,recordedResult=null;
+const refundUserDb={auth:{getUser:async()=>({data:{user:{id:'admin'}},error:null})},rpc:async name=>{assert.equal(name,'claim_booking_refund_for_gateway');return {data:refundClaimMode==='processing'?{already_processing:true,provider_refund_id:'rfnd_existing'}:{request_id:'11111111-1111-4111-8111-111111111111',payment_id:'pay_fixture',amount_minor:50000,receipt:'booking-refund-fixture-1'},error:null};}};
+const refundServiceDb={from(){const q={update(){return q;},eq(){return q;},then(resolve){return Promise.resolve({error:null}).then(resolve);}};return q;},rpc:async(name,args)=>{assert.equal(name,'record_booking_gateway_refund_result');recordedResult=args;return {data:{success:true},error:null};}};
+const refundFetch=async(url,options={})=>{providerCalls++;if(String(url).endsWith('/refunds'))return Response.json({items:[]});assert.equal(options.method,'POST');const body=JSON.parse(options.body);assert.equal(body.amount,50000);assert.equal(body.speed,'normal');return Response.json({id:'rfnd_fixture',payment_id:'pay_fixture',amount:50000,currency:'INR',status:'pending',receipt:body.receipt});};
+const automaticRefund=await load('process-booking-refund',{__env:{SUPABASE_URL:'https://fixture.supabase.co',SUPABASE_ANON_KEY:'anon',SUPABASE_SERVICE_ROLE_KEY:'service',RAZORPAY_MODE:'test',RAZORPAY_KEY_ID:'rzp_test_fixture',RAZORPAY_KEY_SECRET:'secret'},createClient:(_url,key)=>key==='service'?refundServiceDb:refundUserDb,fetch:refundFetch});
+let refundResponse=await automaticRefund({bookingId:'22222222-2222-4222-8222-222222222222'});assert.equal(refundResponse.status,200);assert.equal((await refundResponse.json()).status,'pending');assert.equal(providerCalls,2);assert.equal(recordedResult.p_refund_id,'rfnd_fixture');
+refundClaimMode='processing';providerCalls=0;refundResponse=await automaticRefund({bookingId:'22222222-2222-4222-8222-222222222222'});assert.equal(refundResponse.status,200);assert.equal((await refundResponse.json()).alreadyProcessing,true);assert.equal(providerCalls,0,'in-flight refund called provider again');
+console.log('PASS: admin automatic refund — server-side gateway call, provider reconciliation and in-flight idempotency (mocked provider/database).');

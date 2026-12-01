@@ -13,12 +13,14 @@ export interface VendorCrmPlanCardProps {
   planName?: string;
   accessStatus?: string;
   onPress?: () => void;
+  compact?: boolean;
 }
 
 export default function VendorCrmPlanCard({
   planName = "Free",
   accessStatus = "Access: Ongoing",
   onPress,
+  compact = false,
 }: VendorCrmPlanCardProps) {
   const router = useRouter();
   const { colorScheme } = useAppTheme();
@@ -34,7 +36,7 @@ export default function VendorCrmPlanCard({
   };
 
   return (
-    <View style={[styles.card, isDark && styles.cardDark, hovered && styles.cardHovered]}>
+    <View style={[styles.card, compact && styles.cardCompact, isDark && styles.cardDark, hovered && styles.cardHovered]}>
       <AnimatedPressable
         accessibilityRole="button"
         accessibilityLabel={`Your Plan: ${planName}`}
@@ -42,10 +44,10 @@ export default function VendorCrmPlanCard({
         pressScale={0.97}
         onHoverIn={() => setHovered(true)}
         onHoverOut={() => setHovered(false)}
-        style={styles.topRow}
+        style={[styles.topRow, compact && styles.topRowCompact]}
       >
         {/* Crown Icon Box */}
-        <View style={styles.crownBox}>
+        <View style={[styles.crownBox, compact && styles.crownBoxCompact]}>
           <Crown size={22} color="#FFFFFF" strokeWidth={2.2} />
         </View>
 
@@ -67,7 +69,7 @@ export default function VendorCrmPlanCard({
         <ChevronRight size={18} color="#9CA3AF" />
       </AnimatedPressable>
 
-      <AnimatedPressable
+      {!compact ? <AnimatedPressable
         accessibilityRole="button"
         accessibilityLabel="View plan details"
         onPress={handlePress}
@@ -78,7 +80,7 @@ export default function VendorCrmPlanCard({
       >
         <Text style={styles.linkText}>View Plan Details</Text>
         <ArrowRight size={14} color="#E91E63" strokeWidth={2.5} />
-      </AnimatedPressable>
+      </AnimatedPressable> : null}
     </View>
   );
 }
@@ -100,6 +102,10 @@ const styles = StyleSheet.create({
   cardHovered: {
     borderColor: "#E91E63",
   },
+  cardCompact: {
+    padding: 12,
+    borderRadius: 16,
+  },
   cardDark: {
     backgroundColor: "#1F2937",
     borderColor: "#374151",
@@ -108,6 +114,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
+  },
+  topRowCompact: {
+    gap: 10,
   },
   crownBox: {
     width: 48,
@@ -121,6 +130,11 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 6,
     elevation: 3,
+  },
+  crownBoxCompact: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
   },
   planInfo: {
     flex: 1,

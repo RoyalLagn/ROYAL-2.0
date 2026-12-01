@@ -1,0 +1,21 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Platform, Text, View } from "react-native";
+import { Redirect, useRouter } from "expo-router";
+import QRCode from "react-native-qrcode-svg";
+import { AuthAlert, AuthLinkButton, AuthSubmitButton } from "@/components/auth/AuthPrimitives";
+import { AuthScreenLayout } from "@/components/auth/AuthScreenLayout";
+import { OtpCodeField } from "@/components/auth/OtpCodeField";
+import { useTeamAuth } from "@/context/TeamAuthContext";
+import { TeamAuthError } from "@/services/teamAuth";
+import { beginTeamMfaEnrollment, getTeamMfaError, getTeamMfaState, verifyTeamMfaCode, type TeamMfaEnrollment } from "@/services/teamMfa";
+const LENGTH = 6;
+export default function TeamMfaSetupScreen() { if (Platform.OS !== "web") return <Redirect href="/(tabs)" />; return <WebTeamMfaSetup />; }
+function WebTeamMfaSetup() {
+  const router = useRouter(); const { refresh, signOut } = useTeamAuth(); const started = useRef(false);
+  const [enrollment, setEnrollment] = useState<TeamMfaEnrollment | null>(null); const [code, setCode] = useState(""); const [loading, setLoading] = useState(true); const [verifying, setVerifying] = useState(false); const [error, setError] = useState("");
+  const load = useCallback(async () => { setLoading(true); setError(""); try { const state = await getTeamMfaState(); if (!state.requirement) { await refresh(); router.replace("/team"); return; } if (state.requirement === "verify") { router.replace("/TeamMfaVerify"); return; } setEnrollment(await beginTeamMfaEnrollment()); } catch (cause) { if (cause instanceof TeamAuthError && cause.code === "mfa_required") { router.replace("/TeamMfaVerify"); return; } setError(getTeamMfaError(cause, "Unable to prepare Authenticator setup.")); } finally { setLoading(false); } }, [refresh, router]);
+  useEffect(() => { if (started.current) return; started.current = true; void load(); }, [load]);
+  const verify = async () => { if (!enrollment || verifying || code.length !== LENGTH) return; setVerifying(true); setError(""); try { const identity = await verifyTeamMfaCode(enrollment.factorId, code); await refresh(identity.session); router.replace("/team"); } catch (cause) { setCode(""); setError(getTeamMfaError(cause, "Unable to verify Authenticator.")); } finally { setVerifying(false); } };
+  const cancel = async () => { await signOut(); router.replace("/TeamLogin"); };
+  return <AuthScreenLayout backRoute="/TeamLogin" eyebrow="Team Security" title="Set up your Authenticator" subtitle="Scan this QR code once, then enter the current 6-digit code." footer={<AuthLinkButton onPress={() => void cancel()} disabled={verifying}><Text className="text-muted-foreground text-body">Cancel and sign out</Text></AuthLinkButton>}><View className="gap-4">{loading ? <View className="items-center py-12 gap-3"><ActivityIndicator size="small" /><Text className="text-muted-foreground text-body">Preparing secure setup…</Text></View> : enrollment ? <><View className="items-center gap-3"><View accessible accessibilityRole="image" accessibilityLabel="Team Authenticator setup QR code" className="bg-white border border-border rounded-2xl p-3"><QRCode value={enrollment.authenticatorUri} size={208} color="#111111" backgroundColor="#FFFFFF" /></View><Text className="text-muted-foreground text-small text-center leading-5">In Microsoft Authenticator or Google Authenticator, add another account and scan this QR code.</Text></View><View className="bg-muted/50 border border-border rounded-2xl px-4 py-3"><Text className="text-muted-foreground text-xs text-center mb-1">Manual setup key</Text><Text selectable className="text-foreground text-small font-semibold text-center">{enrollment.secret}</Text></View><OtpCodeField length={LENGTH} value={code} onChange={value => { setCode(value); setError(""); }} onSubmit={() => void verify()} disabled={verifying} />{error ? <AuthAlert tone="error" message={error} /> : null}<AuthSubmitButton label="Enable Authenticator" loadingLabel="Verifying…" loading={verifying} disabled={code.length !== LENGTH} onPress={() => void verify()} /></> : <>{error ? <AuthAlert tone="error" message={error} /> : null}<AuthSubmitButton label="Try again" onPress={() => void load()} /></>}</View></AuthScreenLayout>;
+}

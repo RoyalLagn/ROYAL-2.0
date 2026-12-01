@@ -31,8 +31,14 @@ import { BREAKPOINTS, isPublicWideLayout } from "@/utils/responsiveLayout";
 import { brandColors, brandPalette } from "@/constants/brandPalette";
 import { fonts, typeScale, typeLeading } from "@/constants/typography";
 import Animated, {
+  cancelAnimation,
+  Easing,
   useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
+  withRepeat,
+  withTiming,
 } from "react-native-reanimated";
 import { MotionDuration, MotionStagger } from "@/utils/motion";
 import { useCustomerLocation } from "@/context/LocationContext";
@@ -52,6 +58,58 @@ const FLOWER_ORNAMENT = require("../../assets/images/optimized/flowersvg.webp");
 /** Lightweight vendor-card fallback — avoids bundling multi‑MB category-fallback PNGs on Home. */
 const VENDOR_CARD_PLACEHOLDER = require("../../assets/images/optimized/vendor-placeholder.webp");
 const LIST_BUSINESS_BG = require("../../assets/images/optimized/list-business-bg.webp");
+
+function VendorTrain({
+  vendors,
+  cardWidth,
+  gap,
+  renderVendor,
+}: {
+  vendors: PublicVendorListing[];
+  cardWidth: number;
+  gap: number;
+  renderVendor: (vendor: PublicVendorListing, copy: number) => React.ReactNode;
+}) {
+  const reduceMotion = useReducedMotion();
+  const translateX = useSharedValue(0);
+  const loopDistance = vendors.length * (cardWidth + gap);
+  const trainStyle = useAnimatedStyle(() => ({ transform: [{ translateX: translateX.value }] }));
+
+  useEffect(() => {
+    cancelAnimation(translateX);
+    translateX.value = 0;
+    if (reduceMotion || vendors.length < 2 || loopDistance <= 0) return;
+    const duration = Math.max(14_000, Math.round((loopDistance / 28) * 1_000));
+    translateX.value = withRepeat(
+      withTiming(-loopDistance, { duration, easing: Easing.linear }),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(translateX);
+  }, [loopDistance, reduceMotion, translateX, vendors.length]);
+
+  if (reduceMotion || vendors.length < 2) {
+    return (
+      <ScrollView
+        horizontal
+        nestedScrollEnabled
+        directionalLockEnabled
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={[s.vendorScroll, { gap }]}
+      >
+        {vendors.map((vendor) => renderVendor(vendor, 0))}
+      </ScrollView>
+    );
+  }
+
+  return (
+    <View accessibilityLabel="Featured vendors carousel" style={s.vendorTrainViewport}>
+      <Animated.View style={[s.vendorTrainTrack, { gap, width: loopDistance * 2 }, trainStyle]}>
+        {[0, 1].flatMap((copy) => vendors.map((vendor) => renderVendor(vendor, copy)))}
+      </Animated.View>
+    </View>
+  );
+}
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -264,19 +322,11 @@ export default function HomeScreen() {
     return ratedVendors;
   }, [liveVendors, getRating]);
 
-  const featuredVendors = useMemo(() => {
-    const byId = new Map(liveVendors.map((vendor) => [vendor.id, vendor]));
-    return featuredVendorIds
-      .map((id) => byId.get(id))
-      .filter(Boolean)
-      .map((vendor) => {
-        const current = getRating(vendor!.id, vendor!.rating, vendor!.reviews);
-        return { ...vendor!, rating: current.rating, reviews: current.reviews };
-      })
-      .sort((a, b) =>
-        vendorMembershipPriority(b.membershipPlan) - vendorMembershipPriority(a.membershipPlan),
-      );
-  }, [featuredVendorIds, getRating, liveVendors]);
+  const featuredVendorIdSet = useMemo(() => new Set(featuredVendorIds), [featuredVendorIds]);
+  const featuredRailVendors = useMemo(() => [...topRatedVendors].sort((a, b) => {
+    const featuredOrder = Number(featuredVendorIdSet.has(b.id)) - Number(featuredVendorIdSet.has(a.id));
+    return featuredOrder || b.rating - a.rating || b.reviews - a.reviews;
+  }), [featuredVendorIdSet, topRatedVendors]);
 
   const inlineSearchSuggestions = useMemo(() => {
     const query = searchText.trim().toLowerCase();
@@ -693,47 +743,27 @@ export default function HomeScreen() {
           </ScrollView>
         </HomeSectionReveal>
 
-        {/* Keep the sponsored rail completely absent until active vendors exist. */}
-        {!vendorsLoading && !featuredVendorsLoading && featuredVendors.length > 0 ? (
-          <HomeSectionReveal
-            scrollY={homeScrollY}
-            viewportHeight={viewportHeight}
-            style={[s.popularSection, { width: featureWidth, marginBottom: sectionSpacing }]}
-          >
-            <SectionHeader
-              title="Featured near you"
-              subtitle={`Sponsored businesses serving ${customerPincode}`}
-              dark={isDark}
-              actionLabel="View All"
-              onActionPress={() => router.push({ pathname: "/Search", params: { featured: "true", pincode: customerPincode ?? undefined } })}
-            />
-            <ScrollView horizontal nestedScrollEnabled directionalLockEnabled showsHorizontalScrollIndicator={false} decelerationRate={Platform.OS === "android" ? "normal" : "fast"} snapToAlignment={Platform.OS === "android" ? undefined : "start"} snapToInterval={Platform.OS === "android" ? undefined : vendorCardWidth + vendorCardGap} contentContainerStyle={[s.vendorScroll, { gap: vendorCardGap }]}>
-              {featuredVendors.map((vendor) => <HomeVendorCard key={vendor.id} vendor={vendor} width={vendorCardWidth} imageHeight={vendorImageHeight} dark={isDark} favorite={isFavorite(vendor.id)} fallbackSource={VENDOR_CARD_PLACEHOLDER} onOpen={() => router.push(vendorProfileHref(vendor.slug, "featured") as Href)} onToggleFavorite={(source) => toggleFavorite(vendor, source)} />)}
-            </ScrollView>
-          </HomeSectionReveal>
-        ) : null}
-
-        {/* Top-rated vendors lead discovery after sponsored placements. */}
+        {/* Active featured placements lead this continuous discovery rail. */}
         <HomeSectionReveal
           scrollY={homeScrollY}
           viewportHeight={viewportHeight}
           style={[s.popularSection, { width: featureWidth, marginBottom: sectionSpacing }]}
         >
           <SectionHeader
-            title="Top Rated Vendors"
-            subtitle="Browse vendors ordered by customer ratings"
+            title="Featured Vendors"
+            subtitle="Featured placements and top customer choices"
             dark={isDark}
             actionLabel="View All"
-            onActionPress={() => router.push({ pathname: "/Search", params: { sort: "rating" } })}
+            onActionPress={() => router.push({ pathname: "/Search", params: featuredVendorIds.length ? { featured: "true", pincode: customerPincode ?? undefined } : { sort: "rating" } })}
             accessory={screenWidth >= BREAKPOINTS.normalPhone ? (
               <View style={[s.nearBadge, { backgroundColor: isDark ? "#3A2E12" : "#FFF8E1", borderColor: isDark ? "#5B4A1E" : "#F5DDA0" }]}>
                 <Star size={11} color={STAR} fill={STAR} />
-                <Text style={[s.nearBadgeText, { color: colors.ratingForeground }]}>Highest Rated</Text>
+                <Text style={[s.nearBadgeText, { color: colors.ratingForeground }]}>Featured first</Text>
               </View>
             ) : null}
           />
 
-          {vendorsLoading ? (
+          {vendorsLoading || featuredVendorsLoading ? (
             <View style={s.vendorScroll}>
               <VendorCardSkeletonRow
                 count={wideLayout ? 4 : 3}
@@ -742,25 +772,16 @@ export default function HomeScreen() {
               />
             </View>
           ) : (
-          <ScrollView
-            horizontal
-            nestedScrollEnabled
-            directionalLockEnabled
-            showsHorizontalScrollIndicator={false}
-            decelerationRate={Platform.OS === "android" ? "normal" : "fast"}
-            snapToAlignment={Platform.OS === "android" ? undefined : "start"}
-            snapToInterval={Platform.OS === "android" ? undefined : vendorCardWidth + vendorCardGap}
-            contentContainerStyle={[s.vendorScroll, { gap: vendorCardGap }]}
-          >
-            {topRatedVendors.map((v) => {
+          <VendorTrain vendors={featuredRailVendors} cardWidth={vendorCardWidth} gap={vendorCardGap} renderVendor={(v, copy) => {
               const isFav = isFavorite(v.id);
               return (
                 <HomeVendorCard
-                  key={v.id}
+                  key={`${copy}-${v.id}`}
                   vendor={v}
                   width={vendorCardWidth}
                   imageHeight={vendorImageHeight}
                   dark={isDark}
+                  featured={featuredVendorIdSet.has(v.id)}
                   favorite={isFav}
                   fallbackSource={VENDOR_CARD_PLACEHOLDER}
                   onOpen={() =>
@@ -769,11 +790,10 @@ export default function HomeScreen() {
                   onToggleFavorite={(source) => toggleFavorite(v, source)}
                 />
               );
-            })}
-          </ScrollView>
+            }} />
           )}
-          {!vendorsLoading && !topRatedVendors.length ? (
-            <Text style={[s.emptyVendors, { color: muted }]}>No rated vendors yet.</Text>
+          {!vendorsLoading && !featuredVendorsLoading && !featuredRailVendors.length ? (
+            <Text style={[s.emptyVendors, { color: muted }]}>No featured vendors yet.</Text>
           ) : null}
         </HomeSectionReveal>
 
@@ -821,6 +841,7 @@ export default function HomeScreen() {
                   width={vendorCardWidth}
                   imageHeight={vendorImageHeight}
                   dark={isDark}
+                  featured={featuredVendorIdSet.has(v.id)}
                   favorite={isFav}
                   fallbackSource={VENDOR_CARD_PLACEHOLDER}
                   onOpen={() =>
@@ -1006,6 +1027,8 @@ const s = StyleSheet.create<Record<string, any>>({
   nearBadge:       { minHeight: 26, maxWidth: 120, borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", gap: 3 },
   nearBadgeText:   { flexShrink: 1, color: PINK, fontFamily: fonts.sans.bold, fontSize: typeScale.caption },
   vendorScroll:    { paddingHorizontal: 2, paddingRight: 22, paddingBottom: 16 },
+  vendorTrainViewport: { overflow: "hidden", paddingHorizontal: 2, paddingBottom: 16 },
+  vendorTrainTrack: { flexDirection: "row", alignItems: "stretch" },
   emptyVendors:    { fontFamily: fonts.sans.regular, paddingVertical: 20, textAlign: "center", fontSize: typeScale.metadata },
 
   /* List Your Business */

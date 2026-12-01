@@ -2,7 +2,6 @@ import { subscribeAdminTables } from "@/services/adminRealtime";
 import { supabase } from "@/services/supabase";
 import {
   calculateBookingFinancials as calcFinancials,
-  isPerDayPackage,
   calculateEventDays,
   getBookingFeeForAmount,
   getRefundStatusInfo,
@@ -298,7 +297,7 @@ export function calculateBookingFinancials(
   }));
 
   const days = Math.max(1, Number(daysCount) || 1);
-  const packagesTotal = pkgs.reduce((sum, p) => sum + Math.round(p.price * (isPerDayPackage(p) ? days : 1)), 0);
+  const packagesTotal = pkgs.reduce((sum, p) => sum + Math.round(p.price * days), 0);
   const addOnsTotal = (addOns || []).reduce((sum, item) => sum + (Number(item.price) || 0), 0);
   const totalAmount = Math.max(0, Math.round(packagesTotal + addOnsTotal));
   const feeInfo = getBookingFeeForAmount(totalAmount);
@@ -544,6 +543,7 @@ export const VendorBookingService = {
     customerName: string;
     customerPhone: string;
     eventDate: string;
+    endDate?: string;
     eventType?: string;
     packageTitle?: string;
     totalAmount: number;
@@ -555,11 +555,12 @@ export const VendorBookingService = {
     if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(advance) || advance < 0 || advance > total) {
       throw new Error("Enter a valid booking total and received amount between zero and the total.");
     }
-    const { data, error } = await supabase.rpc("create_offline_booking", {
+    const { data, error } = await supabase.rpc("create_offline_booking_range", {
       p_vendor_id: input.vendorId,
       p_customer_name: input.customerName.trim(),
       p_customer_phone: input.customerPhone.replace(/\D/g, ""),
       p_event_date: input.eventDate,
+      p_end_date: input.endDate || input.eventDate,
       p_event_type: input.eventType || "Wedding",
       p_package_title: input.packageTitle || "Offline Booking",
       p_total_amount: total,
@@ -806,17 +807,14 @@ export const VendorBookingService = {
     };
   },
 
-  /**
-   * Admin processes refund: executes atomic process_booking_refund RPC.
-   */
-  async processAdminRefund(bookingId: string, notes?: string, txnRef?: string): Promise<any> {
+  /** Admin initiates a full automatic refund to the original Razorpay payment source. */
+  async processAdminRefund(bookingId: string): Promise<any> {
     const uuid = await resolveBookingUuid(bookingId);
-    if (!txnRef?.trim()) throw new Error("Enter the completed refund transaction reference before marking it refunded.");
-    const { data, error } = await supabase.rpc("process_booking_refund", {
-      p_booking_id: uuid, p_refund_status: "refunded", p_txn_ref: txnRef.trim(),
-      p_notes: notes || "Processed manually by admin",
+    const { data, error } = await supabase.functions.invoke("process-booking-refund", {
+      body: { bookingId: uuid },
     });
     if (error) throw error;
+    if (data?.error) throw new Error(String(data.error));
     return data;
   },
 

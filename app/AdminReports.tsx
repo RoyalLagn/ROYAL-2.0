@@ -1,35 +1,89 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { IndianRupee, RefreshCw } from "lucide-react-native";
+import { Download, FileSpreadsheet, FileText, RefreshCw } from "lucide-react-native";
 import AdminFooter from "@/components/AdminFooter";
+import AdminChart from "@/components/admin/revenue/AdminChart";
+import { DateField } from "@/components/admin/crm/ui/DateField";
 import { AdminPageHeader } from "@/components/admin/ui/AdminPageHeader";
 import { AdminErrorState, AdminLoadingState } from "@/components/admin/ui/AdminState";
-import { StatisticsGrid } from "@/components/admin/dashboard/StatisticsGrid";
 import { ResponsiveContainer } from "@/components/responsive/ResponsiveContainer";
-import { AdminDashboardService } from "@/services/adminDashboardService";
+import { useAdminDashboard } from "@/context/AdminDashboardContext";
+import { allocateEquity, revenueDateKey } from "@/lib/adminRevenue";
+import { AdminReportService, reportFinancials, type AdminReportData } from "@/services/adminReportService";
 import { adminErrorMessage } from "@/services/adminErrors";
-import { SubscriptionAdminService } from "@/subscriptions/services/SubscriptionAdminService";
-import type { AdminDashboardSnapshot } from "@/types/adminDashboard";
 import { adminPalette } from "@/theme";
 
 export default function AdminReports() {
-  const [snapshot, setSnapshot] = useState<AdminDashboardSnapshot | null>(null);
-  const [payments, setPayments] = useState<Record<string, unknown>[]>([]);
+  const { periodMode, setPeriodMode, periodDay, setPeriodDay, period } = useAdminDashboard();
+  const [data, setData] = useState<AdminReportData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [downloading, setDownloading] = useState<"pdf" | "excel" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(async (refresh = false) => { if (refresh) setRefreshing(true); else setLoading(true); setError(null); try { const [next, paymentRows] = await Promise.all([AdminDashboardService.load(true), SubscriptionAdminService.listPayments()]); setSnapshot(next); setPayments(paymentRows as Record<string, unknown>[]); } catch (cause) { setError(adminErrorMessage(cause, "Unable to load reports.")); } finally { setLoading(false); setRefreshing(false); } }, []);
-  useEffect(() => { void load(); }, [load]);
-  const paid = payments.filter((item) => ["verified"].includes(String(item.payment_status ?? "").toLowerCase()));
-  const revenue = paid.reduce((sum, item) => sum + Number(item.amount ?? item.amount_paid ?? 0), 0);
-  return <SafeAreaView className="flex-1 bg-background" edges={["top", "left", "right"]}><ScrollView contentContainerStyle={{ paddingBottom: 72 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={adminPalette.brand} />}>
-    <ResponsiveContainer><AdminPageHeader title="Reports" subtitle="Live platform and payment summaries" action={<Pressable accessibilityLabel="Refresh reports" onPress={() => void load(true)} className="min-w-11 min-h-11 items-center justify-center"><RefreshCw size={19} className="text-primary" /></Pressable>} />
-      {loading ? <AdminLoadingState label="Loading reports…" /> : error ? <AdminErrorState message={error} onRetry={() => void load()} /> : <>
-        <Text className="text-foreground font-bold mb-3">Payment summary</Text><View className="flex-row flex-wrap gap-3"><ReportMetric label="Payment records" value={String(payments.length)} /><ReportMetric label="Verified payments" value={String(paid.length)} /><ReportMetric label="Verified revenue" value={`₹${revenue.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`} icon={IndianRupee} /></View>
-        <Text className="text-foreground font-bold mt-7 mb-3">Platform records</Text>{snapshot?.statistics.data ? <StatisticsGrid statistics={snapshot.statistics.data} updatedAt={snapshot.loadedAt} /> : snapshot?.statistics.error ? <AdminErrorState message={snapshot.statistics.error} /> : null}
-      </>}
-    </ResponsiveContainer>
-  </ScrollView><AdminFooter activeTab="profile" /></SafeAreaView>;
+  const load = useCallback(async (refresh = false) => {
+    refresh ? setRefreshing(true) : setLoading(true); setError(null);
+    try { setData(await AdminReportService.load(period.start, period.endExclusive)); }
+    catch (cause) { setError(adminErrorMessage(cause, "Unable to load the selected report.")); }
+    finally { setLoading(false); setRefreshing(false); }
+  }, [period.endExclusive, period.start]);
+  useEffect(() => { const timer = setTimeout(() => void load(), 120); return () => clearTimeout(timer); }, [load]);
+  const financials = useMemo(() => data ? reportFinancials(data) : null, [data]);
+  const allocations = useMemo(() => {
+    if (!data || !financials) return [];
+    try { return allocateEquity(Math.max(0, financials.netAfterTax), data.equity); } catch { return []; }
+  }, [data, financials]);
+  const chart = useMemo(() => makeRevenueSeries(data), [data]);
+  const download = async (format: "pdf" | "excel") => {
+    if (!data) return; setDownloading(format);
+    try { const input = { periodLabel: period.label, start: period.start, endExclusive: period.endExclusive, data }; format === "pdf" ? await AdminReportService.downloadPdf(input) : AdminReportService.downloadExcel(input); }
+    catch (cause) { Alert.alert("Download failed", adminErrorMessage(cause, "Unable to download this report.")); }
+    finally { setDownloading(null); }
+  };
+  return <SafeAreaView className="flex-1 bg-background" edges={["top", "left", "right"]}>
+    <ScrollView contentContainerStyle={{ paddingBottom: 84 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={adminPalette.brand} />}>
+      <ResponsiveContainer><AdminPageHeader title="Reports" subtitle="A complete operating and financial statement for the selected period" action={<Pressable accessibilityLabel="Refresh reports" onPress={() => void load(true)} className="min-w-11 min-h-11 items-center justify-center"><RefreshCw size={19} className="text-primary" /></Pressable>} />
+        <View className="gap-5">
+          <View className="bg-card border border-border rounded-2xl p-4">
+            <Text className="text-foreground text-base font-bold">Report period</Text><Text className="text-muted-foreground text-caption mt-1">Transaction lists use this IST period. User and vendor registers show the current complete directory.</Text>
+            <View className="flex-row flex-wrap items-end gap-3 mt-4">
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} accessibilityRole="tablist">{(["daily", "monthly", "yearly"] as const).map(mode => <Pressable key={mode} accessibilityRole="tab" accessibilityState={{ selected: periodMode === mode }} onPress={() => setPeriodMode(mode)} className={periodMode === mode ? "min-h-11 px-5 rounded-xl bg-primary items-center justify-center" : "min-h-11 px-5 rounded-xl bg-primary/10 items-center justify-center"}><Text className={periodMode === mode ? "text-white text-xs font-bold capitalize" : "text-primary text-xs font-bold capitalize"}>{mode}</Text></Pressable>)}</ScrollView>
+              <View className="flex-1 min-w-56"><DateField label="Selected date / month / year" value={periodDay} onChange={setPeriodDay} displayValue={period.label} /></View>
+              <View className="flex-row flex-wrap gap-2"><DownloadButton label="Download PDF" icon={FileText} busy={downloading === "pdf"} disabled={!data || loading || Boolean(downloading)} onPress={() => void download("pdf")} /><DownloadButton label="Download Excel" icon={FileSpreadsheet} busy={downloading === "excel"} disabled={!data || loading || Boolean(downloading)} onPress={() => void download("excel")} /></View>
+            </View>
+          </View>
+          {loading ? <AdminLoadingState label="Preparing the complete report…" /> : error ? <AdminErrorState message={error} onRetry={() => void load()} /> : data && financials ? <>
+            <Section number="01" title="Revenue statement" subtitle={`${data.revenue.payments.length} verified revenue receipt(s) · ${period.label}`}><View className="flex-row flex-wrap gap-2 mb-4"><Metric label="Combined gross revenue" value={financials.gross} strong /><Metric label="Booking revenue" value={financials.bookingRevenue} /><Metric label="Subscription revenue" value={financials.subscriptionRevenue} /><Metric label="Featured vendors revenue" value={financials.featuredRevenue} /></View><DataTable headers={["Revenue stream", "Receipts", "Gross", "Refunds / reserves", "Net revenue"]} widths={[1.6, 0.8, 1, 1.2, 1]} rows={revenueRows(data)} empty="No verified revenue receipts in this period." /></Section>
+            <Section number="02" title="Expenses & profit before tax" subtitle="Recorded operating expenses deducted from combined net revenue"><DataTable headers={["Expense", "Date", "Source", "Amount"]} widths={[2, 1.2, 1, 1]} rows={data.revenue.expenses.map(row => [row.label, dateText(row.occurred_on), titleCase(row.source), money(row.amount)])} empty="No expenses recorded in this period." /><FormulaLine label={`${money(financials.bookingRevenue + financials.subscriptionRevenue + financials.featuredRevenue)} − ${money(financials.expenses)}`} resultLabel="Net profit before tax" result={financials.netBeforeTax} /></Section>
+            <Section number="03" title="Taxes & profit after tax" subtitle="Tax provisions are applied after expenses and before equity distribution"><DataTable headers={["Tax", "Rate / basis", "Taxable base", "Amount"]} widths={[1.8, 1.3, 1.2, 1]} rows={data.revenue.taxes.map(row => [row.name, row.rate_percentage == null ? row.tax_type : `${row.rate_percentage}%`, money(row.taxable_base ?? financials.netBeforeTax), money(row.rate_percentage == null ? row.amount : Math.max(0, financials.netBeforeTax) * row.rate_percentage / 100)])} empty="No taxes recorded in this period." /><FormulaLine label={`${money(financials.netBeforeTax)} − ${money(financials.taxes)}`} resultLabel="Net profit after tax" result={financials.netAfterTax} /></Section>
+            <Section number="04" title="Equity split" subtitle="Net profit after tax distributed using the current saved partner split"><DataTable headers={["Partner", "Equity percentage", "Calculated amount"]} widths={[2, 1.2, 1.2]} rows={data.equity.map((row, index) => [row.name, `${row.equity_percentage.toFixed(2)}%`, allocations[index] ? money(allocations[index].amount) : "Split must total 100%"]) } empty="No equity split is saved. Open Settings → Edit equity." /></Section>
+            <Section number="05" title="Revenue graph" subtitle="Net revenue by verified receipt date">{chart.labels.length ? <AdminChart type="line" labels={chart.labels} datasets={[{ label: "Net revenue", data: chart.values }]} currency /> : <Empty text="No verified revenue to plot in this period." />}</Section>
+            <Section number="06" title="Bookings" subtitle="Confirmed, completed, cancelled and rejected bookings created in the selected period"><DataTable headers={["Ticket", "Customer", "Vendor / package", "Event date", "Status", "Total"]} widths={[1.2, 1.5, 2, 1.1, 1.2, 1]} rows={data.bookings.filter(row => !/pending/i.test(row.booking_status)).map(row => [row.ticket_id || row.booking_id, row.customer_name, `${row.vendor_name || "Vendor"} · ${row.package_title}`, dateText(row.event_date), readableStatus(row.booking_status), money(row.total_amount)])} empty="No confirmed or cancelled bookings were created in this period." /></Section>
+            <Section number="07" title="Subscribers" subtitle="Premium and free subscription records created in the selected period"><View className="flex-row flex-wrap gap-2 mb-4"><CountChip label="All" count={data.revenue.subscriptions.length} /><CountChip label="Premium" count={data.revenue.subscriptions.filter(row => subscriberTier(row) === "Premium").length} /><CountChip label="Free" count={data.revenue.subscriptions.filter(row => subscriberTier(row) === "Free").length} /></View><DataTable headers={["Vendor", "Plan", "Tier", "Status", "Start", "Expiry"]} widths={[1.6, 1.3, 0.9, 1, 1.1, 1.1]} rows={data.revenue.subscriptions.map(row => [row.vendor_name, row.plan_name, subscriberTier(row), readableStatus(row.status), dateText(row.start_date || row.created_at), dateText(row.expiry_date)])} empty="No subscription records were created in this period." /></Section>
+            <Section number="08" title="Featured vendors" subtitle="Verified featured-listing revenue with vendor area"><DataTable headers={["Vendor", "Area", "Receipt date", "Status", "Net revenue"]} widths={[1.8, 1.3, 1.2, 1.1, 1.1]} rows={data.revenue.payments.filter(row => row.source === "featured").map(row => [row.vendor_name, row.area || "Unspecified", dateText(row.revenue_date), readableStatus(row.payment_status), money(row.net_amount)])} empty="No featured-vendor receipts in this period." /></Section>
+            <Section number="09" title="Users" subtitle={`Current complete public-user directory · ${data.users.length} record(s)`}><DataTable headers={["Name", "Email", "Phone", "Status", "Registered"]} widths={[1.5, 2, 1.2, 0.9, 1.2]} rows={data.users.map(row => [row.full_name, row.email, row.phone || "Not provided", row.is_active ? "Active" : "Inactive", dateText(row.created_at)])} empty="No public users found." /></Section>
+            <Section number="10" title="Vendors" subtitle={`Current complete vendor directory · ${data.vendors.length} record(s)`}><DataTable headers={["Business / owner", "Area", "Contact", "Plan", "Verification", "Registered"]} widths={[1.8, 1.3, 1.8, 1, 1.1, 1.2]} rows={data.vendors.map(row => [`${row.business_name} · ${row.owner_name}`, [row.city, row.state].filter(Boolean).join(", ") || "Unspecified", row.email || row.phone || "Not provided", row.plan_name, row.is_verified ? "Verified" : readableStatus(row.application_status), dateText(row.registered_at)])} empty="No vendors found." /></Section>
+            <Section number="11" title="Referral withdrawals" subtitle="Withdrawal requests created in the selected period"><DataTable headers={["Beneficiary", "Mobile", "Requested", "Status", "Reference", "Amount"]} widths={[1.5, 1.1, 1.2, 1.1, 1.5, 1]} rows={data.withdrawals.map(row => [row.beneficiaryName, row.mobile, dateText(row.requestedAt), readableStatus(row.status), row.transactionRef || "—", money(row.amount)])} empty="No referral withdrawal requests in this period." /></Section>
+            <View className="bg-primary/5 border border-primary/15 rounded-2xl p-4 flex-row flex-wrap items-center gap-3"><View className="w-11 h-11 rounded-xl bg-primary/10 items-center justify-center"><Download size={19} className="text-primary" /></View><View className="flex-1 min-w-52"><Text className="text-foreground text-sm font-bold">Download this complete report</Text><Text className="text-muted-foreground text-caption mt-1">PDF and Excel contain the same financial and operational sections.</Text></View><DownloadButton label="PDF" icon={FileText} busy={downloading === "pdf"} disabled={Boolean(downloading)} onPress={() => void download("pdf")} /><DownloadButton label="Excel" icon={FileSpreadsheet} busy={downloading === "excel"} disabled={Boolean(downloading)} onPress={() => void download("excel")} /></View>
+          </> : null}
+        </View>
+      </ResponsiveContainer>
+    </ScrollView><AdminFooter activeTab="profile" />
+  </SafeAreaView>;
 }
-function ReportMetric({ label, value, icon: Icon }: { label: string; value: string; icon?: React.ElementType }) { return <View className="bg-card border border-border rounded-2xl p-4 min-w-44 flex-1">{Icon ? <Icon size={17} className="text-primary mb-2" /> : null}<Text className="text-foreground text-2xl font-bold">{value}</Text><Text className="text-muted-foreground text-xs mt-1">{label}</Text></View>; }
+
+function Section({ number, title, subtitle, children }: { number: string; title: string; subtitle: string; children: React.ReactNode }) { return <View className="bg-card border border-border rounded-2xl p-4"><View className="flex-row items-start gap-3 mb-4"><View className="w-9 h-9 rounded-xl bg-primary/10 items-center justify-center"><Text className="text-primary text-caption font-bold">{number}</Text></View><View className="flex-1"><Text className="text-foreground text-base font-bold">{title}</Text><Text className="text-muted-foreground text-caption mt-1">{subtitle}</Text></View></View>{children}</View>; }
+function DownloadButton({ label, icon: Icon, busy, disabled, onPress }: { label: string; icon: React.ElementType; busy: boolean; disabled: boolean; onPress: () => void }) { return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} className={disabled ? "min-h-11 px-4 rounded-xl bg-primary/35 flex-row items-center justify-center gap-2" : "min-h-11 px-4 rounded-xl bg-primary flex-row items-center justify-center gap-2"}><Icon size={16} color="white" /><Text className="text-white text-xs font-bold">{busy ? "Preparing…" : label}</Text></Pressable>; }
+function Metric({ label, value, strong }: { label: string; value: number; strong?: boolean }) { return <View className={strong ? "min-w-44 flex-1 bg-primary/10 border border-primary/20 rounded-xl p-3" : "min-w-44 flex-1 bg-background border border-border rounded-xl p-3"}><Text className="text-muted-foreground text-caption font-semibold">{label}</Text><Text className={strong ? "text-primary text-lg font-bold mt-1" : "text-foreground text-lg font-bold mt-1"}>{money(value)}</Text></View>; }
+function FormulaLine({ label, resultLabel, result }: { label: string; resultLabel: string; result: number }) { return <View className="mt-4 border border-primary/20 bg-primary/5 rounded-xl p-4 flex-row flex-wrap items-center gap-3"><Text className="text-muted-foreground text-xs flex-1 min-w-48">{label}</Text><View><Text className="text-muted-foreground text-caption text-right">{resultLabel}</Text><Text className="text-primary text-lg font-bold text-right mt-1">{money(result)}</Text></View></View>; }
+function CountChip({ label, count }: { label: string; count: number }) { return <View className="bg-primary/10 rounded-full px-3 py-2 flex-row items-center gap-2"><Text className="text-primary text-xs font-bold">{label}</Text><Text className="text-primary text-xs">{count}</Text></View>; }
+function Empty({ text }: { text: string }) { return <View className="py-8 items-center justify-center"><Text className="text-muted-foreground text-xs text-center">{text}</Text></View>; }
+function DataTable({ headers, rows, widths, empty }: { headers: string[]; rows: React.ReactNode[][]; widths: number[]; empty: string }) { if (!rows.length) return <Empty text={empty} />; return <ScrollView horizontal showsHorizontalScrollIndicator><View style={{ minWidth: Math.max(720, widths.reduce((sum, value) => sum + value, 0) * 112) }}><View className="flex-row bg-muted/70 rounded-t-xl px-3 py-3">{headers.map((header, index) => <Text key={header} className="text-muted-foreground text-caption font-bold uppercase" style={{ flex: widths[index], textAlign: index === headers.length - 1 ? "right" : "left" }}>{header}</Text>)}</View>{rows.map((row, rowIndex) => <View key={rowIndex} className="flex-row px-3 py-3 border-x border-b border-border">{row.map((cell, index) => <Text key={index} className="text-foreground text-xs" numberOfLines={2} style={{ flex: widths[index], textAlign: index === row.length - 1 ? "right" : "left", paddingRight: index === row.length - 1 ? 0 : 10 }}>{cell}</Text>)}</View>)}</View></ScrollView>; }
+function revenueRows(data: AdminReportData): React.ReactNode[][] { return (["booking", "subscription", "featured"] as const).reduce<React.ReactNode[][]>((result, source) => { const rows = data.revenue.payments.filter(row => row.source === source); if (rows.length) result.push([source === "booking" ? "Booking revenue" : source === "subscription" ? "Subscription revenue" : "Featured vendors revenue", String(rows.length), money(sum(rows.map(row => row.amount))), money(sum(rows.map(row => row.refunded_amount + row.refund_reserve))), money(sum(rows.map(row => row.net_amount)))]); return result; }, []); }
+function makeRevenueSeries(data: AdminReportData | null) { if (!data) return { labels: [] as string[], values: [] as number[] }; const grouped = new Map<string, number>(); data.revenue.payments.forEach(row => { const key = revenueDateKey(row.revenue_date); grouped.set(key, (grouped.get(key) || 0) + row.net_amount); }); const entries = [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b)); return { labels: entries.map(([key]) => dateText(key, false)), values: entries.map(([, value]) => value) }; }
+function subscriberTier(row: AdminReportData["revenue"]["subscriptions"][number]) { return /free/i.test(row.plan_name) || row.access_source === "free" ? "Free" : "Premium"; }
+function money(value: number) { return `₹${Number(value || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
+function sum(values: number[]) { return values.reduce((total, value) => total + Math.round(Number(value || 0) * 100), 0) / 100; }
+function dateText(value?: string | null, year = true) { if (!value || !Number.isFinite(Date.parse(value))) return "—"; return new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}), timeZone: "Asia/Kolkata" }); }
+function titleCase(value: string) { return String(value || "").replace(/[_-]+/g, " ").replace(/\b\w/g, letter => letter.toUpperCase()); }
+function readableStatus(value: string) { return titleCase(value).replace(/Admin /i, "").replace(/Vendor /i, "Vendor "); }

@@ -456,6 +456,7 @@ export default function VendorBookings() {
         renderItem={({ item }) => {
           const isBusy = busyActionId === item.id;
           const countdown = getDaysUntil(item.event_date);
+          const isPlatformBooking = item.booking_fee_amount != null;
 
           return (
             <View
@@ -553,20 +554,20 @@ export default function VendorBookings() {
                   <Text style={[styles.finLabel, { color: colors.muted }]}>TOTAL</Text>
                   <Text style={[styles.finAmount, { color: colors.text }]}>{money(item.total_amount)}</Text>
                 </View>
-                <View style={[styles.finTile, styles.finTileAdvance]}>
-                  <Text style={styles.finLabelAdv}>
-                    {item.booking_fee_amount != null ? "BOOKING FEE" : "RECORDED PAYMENT"}
+                <View style={[styles.finTile, isPlatformBooking ? styles.finTileCommission : styles.finTileAdvance]}>
+                  <Text style={isPlatformBooking ? styles.finLabelCommission : styles.finLabelAdv}>
+                    {isPlatformBooking ? "PLATFORM BOOKING COMMISSION" : "RECORDED PAYMENT"}
                   </Text>
-                  <Text style={styles.finAmountAdv}>
+                  <Text style={isPlatformBooking ? styles.finAmountCommission : styles.finAmountAdv}>
                     {money(item.booking_fee_amount ?? item.advance_amount)}
                   </Text>
                 </View>
-                <View style={[styles.finTile, styles.finTileDue]}>
-                  <Text style={styles.finLabelDue}>
-                    {item.booking_fee_amount != null ? "DIRECT TO VENDOR" : "REMAINING BALANCE"}
+                <View style={[styles.finTile, isPlatformBooking ? styles.finTileVendorAmount : styles.finTileDue]}>
+                  <Text style={isPlatformBooking ? styles.finLabelVendorAmount : styles.finLabelDue}>
+                    {isPlatformBooking ? "YOUR BOOKING AMOUNT" : "REMAINING BALANCE"}
                   </Text>
-                  <Text style={styles.finAmountDue}>
-                    {money(item.booking_fee_amount != null ? (item.total_amount - (item.booking_fee_amount || 0)) : item.due_amount)}
+                  <Text style={isPlatformBooking ? styles.finAmountVendorAmount : styles.finAmountDue}>
+                    {money(isPlatformBooking ? (item.total_amount - (item.booking_fee_amount || 0)) : item.due_amount)}
                   </Text>
                 </View>
               </View>
@@ -1046,6 +1047,12 @@ const styles = StyleSheet.create({
   finTileAdvance: { backgroundColor: "#DCFCE7" },
   finLabelAdv: { color: "#15803D", fontSize: 9, fontWeight: "800" },
   finAmountAdv: { color: "#15803D", fontSize: 14, fontWeight: "900", marginTop: 2 },
+  finTileCommission: { backgroundColor: "#FFF1ED" },
+  finLabelCommission: { color: "#B93815", fontSize: 9, fontWeight: "800", textAlign: "center" },
+  finAmountCommission: { color: "#C2410C", fontSize: 14, fontWeight: "900", marginTop: 2 },
+  finTileVendorAmount: { backgroundColor: "#DCFCE7" },
+  finLabelVendorAmount: { color: "#15803D", fontSize: 9, fontWeight: "800", textAlign: "center" },
+  finAmountVendorAmount: { color: "#15803D", fontSize: 14, fontWeight: "900", marginTop: 2 },
   finTileDue: { backgroundColor: "#FFF7ED" },
   finLabelDue: { color: "#9A3412", fontSize: 9, fontWeight: "800" },
   finAmountDue: { color: "#C2410C", fontSize: 14, fontWeight: "900", marginTop: 2 },

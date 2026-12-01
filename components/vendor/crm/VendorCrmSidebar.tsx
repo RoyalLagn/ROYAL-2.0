@@ -26,6 +26,7 @@ import {
   MessageSquare,
   PackageCheck,
   Settings,
+  Sparkles,
   Star,
   User,
   Wallet,
@@ -77,6 +78,7 @@ export default function VendorCrmSidebar({
     { id: "calendar", label: "Calendar", route: "/VendorCalendar", icon: Calendar },
     { id: "reviews", label: "Reviews", route: "/VendorReviews", icon: Star },
     { id: "marketing", label: "Marketing Tools", route: "/vendor-marketing-center", icon: Megaphone },
+    { id: "featured", label: "Featured Vendors", route: "/VendorFeaturedPlacement", icon: Sparkles },
     { id: "expenses", label: "Expenses", route: "/VendorExpenses", icon: Wallet },
     { id: "guide", label: "Video Guide", route: "/VendorVideoGuide", icon: Headphones },
     { id: "reports", label: "Download Report", route: "/VendorReports", icon: Wallet },
@@ -179,7 +181,9 @@ export default function VendorCrmSidebar({
             } else if (item.id === "reviews") {
               isActive = p.startsWith("/vendorreviews");
             } else if (item.id === "marketing") {
-              isActive = p.startsWith("/vendor-marketing-center") || p.startsWith("/vendor-marketing-card") || p.startsWith("/vendorfeaturedplacement");
+              isActive = p.startsWith("/vendor-marketing-center") || p.startsWith("/vendor-marketing-card");
+            } else if (item.id === "featured") {
+              isActive = p.startsWith("/vendorfeaturedplacement");
             } else if (item.id === "wallet") {
               isActive = p.startsWith("/vendorpaymenthistory") || p.startsWith("/vendortransactions") || p.startsWith("/vendorsubscription");
             } else if (item.id === "notifications") {
